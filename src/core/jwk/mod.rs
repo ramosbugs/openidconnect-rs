@@ -176,7 +176,7 @@ impl JsonWebKey for CoreJsonWebKey {
         message: &[u8],
         signature: &[u8],
     ) -> Result<(), SignatureVerificationError> {
-        use hmac::Mac;
+        use hmac::{KeyInit, Mac};
 
         check_key_compatibility(self, signature_alg)
             .map_err(|e| SignatureVerificationError::InvalidKey(e.to_owned()))?;
@@ -190,7 +190,7 @@ impl JsonWebKey for CoreJsonWebKey {
                 };
                 crypto::verify_rsa_signature(
                     self,
-                    rsa::Pkcs1v15Sign::new::<sha2::Sha256>(),
+                    rsa::pkcs1v15::Pkcs1v15Sign::new::<sha2::Sha256>(),
                     message,
                     signature,
                 )
@@ -203,7 +203,7 @@ impl JsonWebKey for CoreJsonWebKey {
                 };
                 crypto::verify_rsa_signature(
                     self,
-                    rsa::Pkcs1v15Sign::new::<sha2::Sha384>(),
+                    rsa::pkcs1v15::Pkcs1v15Sign::new::<sha2::Sha384>(),
                     message,
                     signature,
                 )
@@ -216,7 +216,7 @@ impl JsonWebKey for CoreJsonWebKey {
                 };
                 crypto::verify_rsa_signature(
                     self,
-                    rsa::Pkcs1v15Sign::new::<sha2::Sha512>(),
+                    rsa::pkcs1v15::Pkcs1v15Sign::new::<sha2::Sha512>(),
                     message,
                     signature,
                 )
@@ -229,7 +229,7 @@ impl JsonWebKey for CoreJsonWebKey {
                 };
                 crypto::verify_rsa_signature(
                     self,
-                    rsa::Pss::new::<sha2::Sha256>(),
+                    rsa::pss::Pss::<sha2::Sha256>::new(),
                     message,
                     signature,
                 )
@@ -242,7 +242,7 @@ impl JsonWebKey for CoreJsonWebKey {
                 };
                 crypto::verify_rsa_signature(
                     self,
-                    rsa::Pss::new::<sha2::Sha384>(),
+                    rsa::pss::Pss::<sha2::Sha384>::new(),
                     message,
                     signature,
                 )
@@ -255,7 +255,7 @@ impl JsonWebKey for CoreJsonWebKey {
                 };
                 crypto::verify_rsa_signature(
                     self,
-                    rsa::Pss::new::<sha2::Sha512>(),
+                    rsa::pss::Pss::<sha2::Sha512>::new(),
                     message,
                     signature,
                 )
@@ -272,7 +272,7 @@ impl JsonWebKey for CoreJsonWebKey {
                     SignatureVerificationError::Other(format!("Could not create key: {e}"))
                 })?;
                 mac.update(message);
-                mac.verify(signature.into())
+                mac.verify_slice(signature)
                     .map_err(|_| SignatureVerificationError::CryptoError("bad HMAC".to_string()))
             }
             CoreJwsSigningAlgorithm::HmacSha384 => {
@@ -287,7 +287,7 @@ impl JsonWebKey for CoreJsonWebKey {
                     SignatureVerificationError::Other(format!("Could not create key: {e}"))
                 })?;
                 mac.update(message);
-                mac.verify(signature.into())
+                mac.verify_slice(signature)
                     .map_err(|_| SignatureVerificationError::CryptoError("bad HMAC".to_string()))
             }
             CoreJwsSigningAlgorithm::HmacSha512 => {
@@ -302,7 +302,7 @@ impl JsonWebKey for CoreJsonWebKey {
                     SignatureVerificationError::Other(format!("Could not create key: {e}"))
                 })?;
                 mac.update(message);
-                mac.verify(signature.into())
+                mac.verify_slice(signature)
                     .map_err(|_| SignatureVerificationError::CryptoError("bad HMAC".to_string()))
             }
             CoreJwsSigningAlgorithm::EcdsaP256Sha256 => {
@@ -413,7 +413,7 @@ impl PrivateSigningKey for CoreHmacKey {
         signature_alg: &CoreJwsSigningAlgorithm,
         message: &[u8],
     ) -> Result<Vec<u8>, SigningError> {
-        use hmac::Mac;
+        use hmac::{KeyInit, Mac};
         match *signature_alg {
             CoreJwsSigningAlgorithm::HmacSha256 => {
                 let mut mac = hmac::Hmac::<sha2::Sha256>::new_from_slice(&self.secret)
@@ -529,23 +529,27 @@ impl PrivateSigningKey for CoreEdDsaPrivateSigningKey {
 
 /// Trait used to allow testing with an alternative RNG.
 /// Clone is necessary to get a mutable version of the RNG.
-pub(crate) trait RngClone: dyn_clone::DynClone + rand::RngCore + rand::CryptoRng {}
+pub(crate) trait RngClone: dyn_clone::DynClone + rand::Rng + rand::CryptoRng {}
 dyn_clone::clone_trait_object!(RngClone);
-impl<T> RngClone for T where T: rand::RngCore + rand::CryptoRng + Clone {}
+impl<T> RngClone for T where T: rand::Rng + rand::CryptoRng + Clone {}
 
 /// RSA private key.
 ///
 /// This key can be used for signing messages, or converted to a `CoreJsonWebKey` for verifying
 /// them.
 pub struct CoreRsaPrivateSigningKey {
-    key_pair: rsa::RsaPrivateKey,
+    key_pair: rsa::PrivateKey,
     rng: Box<dyn RngClone + Send + Sync>,
     kid: Option<JsonWebKeyId>,
 }
 impl CoreRsaPrivateSigningKey {
     /// Converts an RSA private key (in PEM format) to a JWK representing its public key.
     pub fn from_pem(pem: &str, kid: Option<JsonWebKeyId>) -> Result<Self, String> {
-        Self::from_pem_internal(pem, Box::new(rand::rngs::OsRng), kid)
+        Self::from_pem_internal(
+            pem,
+            Box::new(rsa::rand_core::UnwrapErr(rand::rngs::SysRng)),
+            kid,
+        )
     }
 
     pub(crate) fn from_pem_internal(
@@ -553,7 +557,7 @@ impl CoreRsaPrivateSigningKey {
         rng: Box<dyn RngClone + Send + Sync>,
         kid: Option<JsonWebKeyId>,
     ) -> Result<Self, String> {
-        let key_pair = rsa::RsaPrivateKey::from_pkcs1_pem(pem).map_err(|err| err.to_string())?;
+        let key_pair = rsa::PrivateKey::from_pkcs1_pem(pem).map_err(|err| err.to_string())?;
         Ok(Self { key_pair, rng, kid })
     }
 }
@@ -573,8 +577,8 @@ impl PrivateSigningKey for CoreRsaPrivateSigningKey {
 
                 self.key_pair
                     .sign_with_rng(
-                        &mut dyn_clone::clone_box(&self.rng),
-                        rsa::Pkcs1v15Sign::new::<sha2::Sha256>(),
+                        &mut dyn_clone::clone_box(&*self.rng),
+                        rsa::pkcs1v15::Pkcs1v15Sign::new::<sha2::Sha256>(),
                         &hash,
                     )
                     .map_err(|_| SigningError::CryptoError)
@@ -586,8 +590,8 @@ impl PrivateSigningKey for CoreRsaPrivateSigningKey {
 
                 self.key_pair
                     .sign_with_rng(
-                        &mut dyn_clone::clone_box(&self.rng),
-                        rsa::Pkcs1v15Sign::new::<sha2::Sha384>(),
+                        &mut dyn_clone::clone_box(&*self.rng),
+                        rsa::pkcs1v15::Pkcs1v15Sign::new::<sha2::Sha384>(),
                         &hash,
                     )
                     .map_err(|_| SigningError::CryptoError)
@@ -599,8 +603,8 @@ impl PrivateSigningKey for CoreRsaPrivateSigningKey {
 
                 self.key_pair
                     .sign_with_rng(
-                        &mut dyn_clone::clone_box(&self.rng),
-                        rsa::Pkcs1v15Sign::new::<sha2::Sha512>(),
+                        &mut dyn_clone::clone_box(&*self.rng),
+                        rsa::pkcs1v15::Pkcs1v15Sign::new::<sha2::Sha512>(),
                         &hash,
                     )
                     .map_err(|_| SigningError::CryptoError)
@@ -612,8 +616,8 @@ impl PrivateSigningKey for CoreRsaPrivateSigningKey {
 
                 self.key_pair
                     .sign_with_rng(
-                        &mut dyn_clone::clone_box(&self.rng),
-                        rsa::Pss::new_with_salt::<sha2::Sha256>(hash.len()),
+                        &mut dyn_clone::clone_box(&*self.rng),
+                        rsa::pss::Pss::<sha2::Sha256>::new_with_salt(hash.len()),
                         &hash,
                     )
                     .map_err(|_| SigningError::CryptoError)
@@ -625,8 +629,8 @@ impl PrivateSigningKey for CoreRsaPrivateSigningKey {
 
                 self.key_pair
                     .sign_with_rng(
-                        &mut dyn_clone::clone_box(&self.rng),
-                        rsa::Pss::new_with_salt::<sha2::Sha384>(hash.len()),
+                        &mut dyn_clone::clone_box(&*self.rng),
+                        rsa::pss::Pss::<sha2::Sha384>::new_with_salt(hash.len()),
                         &hash,
                     )
                     .map_err(|_| SigningError::CryptoError)
@@ -638,8 +642,8 @@ impl PrivateSigningKey for CoreRsaPrivateSigningKey {
 
                 self.key_pair
                     .sign_with_rng(
-                        &mut dyn_clone::clone_box(&self.rng),
-                        rsa::Pss::new_with_salt::<sha2::Sha512>(hash.len()),
+                        &mut dyn_clone::clone_box(&*self.rng),
+                        rsa::pss::Pss::<sha2::Sha512>::new_with_salt(hash.len()),
                         &hash,
                     )
                     .map_err(|_| SigningError::CryptoError)
@@ -660,8 +664,12 @@ impl PrivateSigningKey for CoreRsaPrivateSigningKey {
             kty: CoreJsonWebKeyType::RSA,
             use_: Some(CoreJsonWebKeyUse::Signature),
             kid: self.kid.clone(),
-            n: Some(Base64UrlEncodedBytes::new(public_key.n().to_bytes_be())),
-            e: Some(Base64UrlEncodedBytes::new(public_key.e().to_bytes_be())),
+            n: Some(Base64UrlEncodedBytes::new(
+                public_key.n().to_be_bytes_trimmed_vartime().into_vec(),
+            )),
+            e: Some(Base64UrlEncodedBytes::new(
+                public_key.e().to_be_bytes_trimmed_vartime().into_vec(),
+            )),
             k: None,
             crv: None,
             x: None,
