@@ -600,6 +600,28 @@ fn expect_hmac(
 }
 
 #[test]
+fn test_hmac_wrong_length_signature() {
+    let key = CoreHmacKey::new("my_secret_key");
+    let message = "hello HMAC".as_ref();
+
+    for (alg, len) in [
+        (CoreJwsSigningAlgorithm::HmacSha256, 32),
+        (CoreJwsSigningAlgorithm::HmacSha384, 48),
+        (CoreJwsSigningAlgorithm::HmacSha512, 64),
+    ] {
+        for sig_len in [0, 1, len - 1, len + 1] {
+            match key
+                .as_verification_key()
+                .verify_signature(&alg, message, &vec![0; sig_len])
+            {
+                Err(SignatureVerificationError::CryptoError(_)) => {}
+                other => panic!("{alg:?} with a {sig_len}-byte signature: {other:?}"),
+            }
+        }
+    }
+}
+
+#[test]
 fn test_hmac_signing() {
     let secret_key = CoreHmacKey::new("my_secret_key");
     let message = "hello HMAC".as_ref();
