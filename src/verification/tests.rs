@@ -668,6 +668,7 @@ fn test_jwt_verified_claims() {
             y: None,
             d: None,
             alg: None,
+            pub_key: None,
         }]),
     )
     .verified_claims(valid_rs256_jwt.clone())
@@ -694,6 +695,7 @@ fn test_jwt_verified_claims() {
             y: None,
             d: None,
             alg: None,
+            pub_key: None,
         }]),
     )
     .verified_claims(valid_rs256_jwt.clone())
@@ -1365,4 +1367,62 @@ fn test_new_user_info_claims() {
              YeSLeErhb6oTQ0a5gQ",
         serde_json::to_value(claims_jwt).unwrap().as_str().unwrap()
     );
+}
+
+#[test]
+fn test_mldsa65_id_token_end_to_end_verification() {
+    use crate::core::{
+        CoreIdToken, CoreIdTokenClaims, CoreIdTokenVerifier, CoreMlDsaPrivateSigningKey,
+    };
+    use crate::{PrivateSigningKey, StandardClaims};
+
+    let signing_key = CoreMlDsaPrivateSigningKey::from_ml_dsa_65_seed(
+        [0x5au8; 32],
+        Some(JsonWebKeyId::new("mldsa-65-e2e".to_string())),
+    );
+    let jwks = CoreJsonWebKeySet::new(vec![signing_key.as_verification_key()]);
+
+    let issuer = IssuerUrl::new("https://idp.example.com".to_string()).unwrap();
+    let client_id = ClientId::new("rp-client".to_string());
+    let nonce = Nonce::new("e2e-nonce-123".to_string());
+    let now = Utc::now();
+
+    let id_token = CoreIdToken::new(
+        CoreIdTokenClaims::new(
+            issuer.clone(),
+            vec![Audience::new(client_id.to_string())],
+            now + chrono::Duration::minutes(5),
+            now,
+            StandardClaims::new(SubjectIdentifier::new("user-42".to_string())),
+            Default::default(),
+        )
+        .set_nonce(Some(nonce.clone())),
+        &signing_key,
+        CoreJwsSigningAlgorithm::MlDsa65,
+        Some(&AccessToken::new("access-token-value".to_string())),
+        None,
+    )
+    .expect("signing ML-DSA-65 ID token should succeed");
+
+    let compact = id_token.to_string();
+    let parsed: CoreIdToken = compact.parse().expect("parsing compact JWS should succeed");
+
+    // Default verifier only allows RS256 and must reject ML-DSA-65
+    let default_verifier =
+        CoreIdTokenVerifier::new_public_client(client_id.clone(), issuer.clone(), jwks.clone());
+    assert!(matches!(
+        parsed.claims(&default_verifier, &nonce),
+        Err(ClaimsVerificationError::SignatureVerification(
+            SignatureVerificationError::DisallowedAlg(_)
+        ))
+    ));
+
+    // Verifier configured with ML-DSA-65 must accept and validate claims + at_hash
+    let verifier = CoreIdTokenVerifier::new_public_client(client_id, issuer, jwks)
+        .set_allowed_algs([CoreJwsSigningAlgorithm::MlDsa65]);
+    let verified_claims = parsed
+        .claims(&verifier, &nonce)
+        .expect("ML-DSA-65 ID token verification should succeed");
+    assert_eq!(verified_claims.subject().as_str(), "user-42");
+    assert!(verified_claims.access_token_hash().is_some());
 }

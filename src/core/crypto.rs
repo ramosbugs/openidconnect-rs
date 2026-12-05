@@ -1,5 +1,5 @@
 use crate::core::jwk::CoreJsonCurveType;
-use crate::core::{CoreJsonWebKey, CoreJsonWebKeyType};
+use crate::core::{CoreJsonWebKey, CoreJsonWebKeyType, CoreJwsSigningAlgorithm};
 use crate::helpers::Base64UrlEncodedBytes;
 use crate::{JsonWebKey, SignatureVerificationError};
 
@@ -174,6 +174,100 @@ pub fn verify_ed_signature(
         _ => Err(SignatureVerificationError::InvalidKey(format!(
             "unrecognized curve `{crv:?}`"
         ))),
+    }
+}
+
+fn akp_public_key(key: &CoreJsonWebKey) -> Result<&Base64UrlEncodedBytes, String> {
+    if *key.key_type() != CoreJsonWebKeyType::AlgorithmKeyPair {
+        Err("AKP key required".to_string())
+    } else if key.alg.is_none() {
+        Err("AKP key must specify `alg`".to_string())
+    } else {
+        key.pub_key
+            .as_ref()
+            .ok_or_else(|| "AKP `pub` part is missing".to_string())
+    }
+}
+
+pub fn verify_mldsa_signature(
+    key: &CoreJsonWebKey,
+    alg: &CoreJwsSigningAlgorithm,
+    msg: &[u8],
+    signature: &[u8],
+) -> Result<(), SignatureVerificationError> {
+    use fips204::traits::{SerDes, Verifier};
+
+    let pub_bytes = akp_public_key(key).map_err(SignatureVerificationError::InvalidKey)?;
+    let raw_pk = pub_bytes.deref().as_slice();
+
+    let verified = match *alg {
+        CoreJwsSigningAlgorithm::MlDsa44 => {
+            let pk_arr: [u8; fips204::ml_dsa_44::PK_LEN] = raw_pk.try_into().map_err(|_| {
+                SignatureVerificationError::InvalidKey(format!(
+                    "ML-DSA-44 public key must be {} bytes, got {}",
+                    fips204::ml_dsa_44::PK_LEN,
+                    raw_pk.len()
+                ))
+            })?;
+            let public_key = fips204::ml_dsa_44::PublicKey::try_from_bytes(pk_arr)
+                .map_err(|e| SignatureVerificationError::InvalidKey(e.to_string()))?;
+            let sig_arr: [u8; fips204::ml_dsa_44::SIG_LEN] =
+                signature.try_into().map_err(|_| {
+                    SignatureVerificationError::CryptoError(
+                        "invalid ML-DSA-44 signature length".to_string(),
+                    )
+                })?;
+            public_key.verify(msg, &sig_arr, &[])
+        }
+        CoreJwsSigningAlgorithm::MlDsa65 => {
+            let pk_arr: [u8; fips204::ml_dsa_65::PK_LEN] = raw_pk.try_into().map_err(|_| {
+                SignatureVerificationError::InvalidKey(format!(
+                    "ML-DSA-65 public key must be {} bytes, got {}",
+                    fips204::ml_dsa_65::PK_LEN,
+                    raw_pk.len()
+                ))
+            })?;
+            let public_key = fips204::ml_dsa_65::PublicKey::try_from_bytes(pk_arr)
+                .map_err(|e| SignatureVerificationError::InvalidKey(e.to_string()))?;
+            let sig_arr: [u8; fips204::ml_dsa_65::SIG_LEN] =
+                signature.try_into().map_err(|_| {
+                    SignatureVerificationError::CryptoError(
+                        "invalid ML-DSA-65 signature length".to_string(),
+                    )
+                })?;
+            public_key.verify(msg, &sig_arr, &[])
+        }
+        CoreJwsSigningAlgorithm::MlDsa87 => {
+            let pk_arr: [u8; fips204::ml_dsa_87::PK_LEN] = raw_pk.try_into().map_err(|_| {
+                SignatureVerificationError::InvalidKey(format!(
+                    "ML-DSA-87 public key must be {} bytes, got {}",
+                    fips204::ml_dsa_87::PK_LEN,
+                    raw_pk.len()
+                ))
+            })?;
+            let public_key = fips204::ml_dsa_87::PublicKey::try_from_bytes(pk_arr)
+                .map_err(|e| SignatureVerificationError::InvalidKey(e.to_string()))?;
+            let sig_arr: [u8; fips204::ml_dsa_87::SIG_LEN] =
+                signature.try_into().map_err(|_| {
+                    SignatureVerificationError::CryptoError(
+                        "invalid ML-DSA-87 signature length".to_string(),
+                    )
+                })?;
+            public_key.verify(msg, &sig_arr, &[])
+        }
+        _ => {
+            return Err(SignatureVerificationError::UnsupportedAlg(format!(
+                "{alg:?}"
+            )));
+        }
+    };
+
+    if verified {
+        Ok(())
+    } else {
+        Err(SignatureVerificationError::CryptoError(
+            "incorrect ML-DSA signature".to_string(),
+        ))
     }
 }
 
