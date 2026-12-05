@@ -1,5 +1,5 @@
 use crate::core::jwk::CoreJsonCurveType;
-use crate::core::{CoreJsonWebKey, CoreJsonWebKeyType};
+use crate::core::{CoreJsonWebKey, CoreJsonWebKeyType, CoreJwsSigningAlgorithm};
 use crate::helpers::Base64UrlEncodedBytes;
 use crate::{JsonWebKey, SignatureVerificationError};
 
@@ -173,6 +173,68 @@ pub fn verify_ed_signature(
         }
         _ => Err(SignatureVerificationError::InvalidKey(format!(
             "unrecognized curve `{crv:?}`"
+        ))),
+    }
+}
+
+fn akp_public_key(key: &CoreJsonWebKey) -> Result<&Base64UrlEncodedBytes, String> {
+    if *key.key_type() != CoreJsonWebKeyType::AlgorithmKeyPair {
+        Err("AKP key required".to_string())
+    } else if key.alg.is_none() {
+        Err("AKP key must specify `alg`".to_string())
+    } else {
+        key.pub_key
+            .as_ref()
+            .ok_or_else(|| "AKP `pub` part is missing".to_string())
+    }
+}
+
+fn verify_mldsa_param<P: ml_dsa::MlDsaParams>(
+    raw_pk: &[u8],
+    msg: &[u8],
+    signature: &[u8],
+    alg_name: &str,
+) -> Result<(), SignatureVerificationError> {
+    use ml_dsa::{EncodedVerifyingKey, Signature, Verifier, VerifyingKey};
+
+    let enc_pk = EncodedVerifyingKey::<P>::try_from(raw_pk).map_err(|_| {
+        SignatureVerificationError::InvalidKey(format!(
+            "{alg_name} public key must be {} bytes, got {}",
+            core::mem::size_of::<EncodedVerifyingKey<P>>(),
+            raw_pk.len()
+        ))
+    })?;
+    let public_key = VerifyingKey::<P>::decode(&enc_pk);
+    let sig = Signature::<P>::try_from(signature).map_err(|_| {
+        SignatureVerificationError::CryptoError(format!("invalid {alg_name} signature"))
+    })?;
+
+    public_key.verify(msg, &sig).map_err(|_| {
+        SignatureVerificationError::CryptoError(format!("incorrect {alg_name} signature"))
+    })
+}
+
+pub fn verify_mldsa_signature(
+    key: &CoreJsonWebKey,
+    alg: &CoreJwsSigningAlgorithm,
+    msg: &[u8],
+    signature: &[u8],
+) -> Result<(), SignatureVerificationError> {
+    let pub_bytes = akp_public_key(key).map_err(SignatureVerificationError::InvalidKey)?;
+    let raw_pk = pub_bytes.deref().as_slice();
+
+    match *alg {
+        CoreJwsSigningAlgorithm::MlDsa44 => {
+            verify_mldsa_param::<ml_dsa::MlDsa44>(raw_pk, msg, signature, "ML-DSA-44")
+        }
+        CoreJwsSigningAlgorithm::MlDsa65 => {
+            verify_mldsa_param::<ml_dsa::MlDsa65>(raw_pk, msg, signature, "ML-DSA-65")
+        }
+        CoreJwsSigningAlgorithm::MlDsa87 => {
+            verify_mldsa_param::<ml_dsa::MlDsa87>(raw_pk, msg, signature, "ML-DSA-87")
+        }
+        _ => Err(SignatureVerificationError::UnsupportedAlg(format!(
+            "{alg:?}"
         ))),
     }
 }

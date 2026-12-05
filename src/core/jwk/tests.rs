@@ -2,7 +2,7 @@ use crate::core::jwk::CoreJsonCurveType;
 use crate::core::{
     CoreEdDsaPrivateSigningKey, CoreHmacKey, CoreJsonWebKey, CoreJsonWebKeySet, CoreJsonWebKeyType,
     CoreJsonWebKeyUse, CoreJweContentEncryptionAlgorithm, CoreJwsSigningAlgorithm,
-    CoreRsaPrivateSigningKey,
+    CoreMlDsaPrivateSigningKey, CoreRsaPrivateSigningKey,
 };
 use crate::helpers::Base64UrlEncodedBytes;
 use crate::jwt::tests::{
@@ -1113,6 +1113,139 @@ fn test_hash_bytes_eddsa() {
         "2Kyc+bZQPseH8P3KAdKLu6D7stgxaNFXa/ckQX19RqZu9L65J0RmDlkULYCRExxRO77JW052i6r/+PK4rboICw==",
         BASE64_STANDARD.encode(hash)
     );
+}
+
+#[test]
+fn test_mldsa_signing_verification_and_jwks_roundtrip() {
+    let seed = [0x42u8; 32];
+    let message = b"eyJhbGciOiJNTC1EU0EtNjUifQ.eyJzdWIiOiJ0ZXN0LXVzZXIifQ";
+
+    let cases: Vec<(
+        CoreMlDsaPrivateSigningKey,
+        CoreJwsSigningAlgorithm,
+        &str,
+        usize,
+    )> = vec![
+        (
+            CoreMlDsaPrivateSigningKey::from_ml_dsa_44_seed(
+                seed,
+                Some(JsonWebKeyId::new("mldsa-44-kid".to_string())),
+            ),
+            CoreJwsSigningAlgorithm::MlDsa44,
+            "ML-DSA-44",
+            1312,
+        ),
+        (
+            CoreMlDsaPrivateSigningKey::from_ml_dsa_65_seed(
+                seed,
+                Some(JsonWebKeyId::new("mldsa-65-kid".to_string())),
+            ),
+            CoreJwsSigningAlgorithm::MlDsa65,
+            "ML-DSA-65",
+            1952,
+        ),
+        (
+            CoreMlDsaPrivateSigningKey::from_ml_dsa_87_seed(
+                seed,
+                Some(JsonWebKeyId::new("mldsa-87-kid".to_string())),
+            ),
+            CoreJwsSigningAlgorithm::MlDsa87,
+            "ML-DSA-87",
+            2592,
+        ),
+    ];
+
+    for (private_key, alg, alg_str, expected_pk_len) in &cases {
+        let jwk = private_key.as_verification_key();
+        assert_eq!(jwk.kty, CoreJsonWebKeyType::AlgorithmKeyPair);
+        assert_eq!(jwk.pub_key.as_ref().unwrap().len(), *expected_pk_len);
+
+        // Verify RFC 9964 JSON wire representation ("kty": "AKP", "alg": "ML-DSA-*", "pub": "...")
+        let serialized = serde_json::to_value(&jwk).unwrap();
+        assert_eq!(serialized["kty"], "AKP");
+        assert_eq!(serialized["use"], "sig");
+        assert_eq!(serialized["alg"], *alg_str);
+        assert!(serialized["pub"].is_string());
+
+        // Round-trip through JsonWebKeySet (mixed with an RSA key, as published by IdPs)
+        let jwks_json = serde_json::json!({
+            "keys": [
+                serialized,
+                {
+                    "kty": "RSA",
+                    "use": "sig",
+                    "kid": "rsa-fallback",
+                    "n": "AQAB",
+                    "e": "AQAB"
+                }
+            ]
+        })
+        .to_string();
+        let jwks: CoreJsonWebKeySet = serde_json::from_str(&jwks_json).unwrap();
+        assert_eq!(jwks.keys().len(), 2);
+        let parsed_akp = &jwks.keys()[0];
+        assert_eq!(parsed_akp.kty, CoreJsonWebKeyType::AlgorithmKeyPair);
+
+        // Sign and verify
+        let sig = private_key.sign(alg, message).unwrap();
+        parsed_akp.verify_signature(alg, message, &sig).unwrap();
+
+        // Tampered message must fail verification
+        assert!(matches!(
+            parsed_akp.verify_signature(alg, b"tampered", &sig),
+            Err(SignatureVerificationError::CryptoError(_))
+        ));
+
+        // Tampered signature must fail verification
+        let mut bad_sig = sig.clone();
+        bad_sig[0] ^= 0xff;
+        assert!(matches!(
+            parsed_akp.verify_signature(alg, message, &bad_sig),
+            Err(SignatureVerificationError::CryptoError(_))
+        ));
+
+        // Hash bytes for at_hash / c_hash (SHAKE256, 64-byte output per FIPS 204 / OIDC)
+        let hash = parsed_akp.hash_bytes(b"justatest", alg).unwrap();
+        assert_eq!(
+            "kIfo5Fshx0rz4aejPk4nR3C3iEHpcyR1xGrRngHRJR25E5ffYBwP/wKtVfbc35ksR7m9PWFQIjSyHmQExAZTFg==",
+            BASE64_STANDARD.encode(&hash)
+        );
+    }
+
+    // Cross-algorithm mismatch must fail closed
+    let sk65 = CoreMlDsaPrivateSigningKey::from_ml_dsa_65_seed(seed, None);
+    assert!(matches!(
+        sk65.sign(&CoreJwsSigningAlgorithm::MlDsa44, message),
+        Err(SigningError::UnsupportedAlg(_))
+    ));
+    let pk65 = sk65.as_verification_key();
+    let sig65 = sk65
+        .sign(&CoreJwsSigningAlgorithm::MlDsa65, message)
+        .unwrap();
+    assert!(matches!(
+        pk65.verify_signature(&CoreJwsSigningAlgorithm::MlDsa44, message, &sig65),
+        Err(SignatureVerificationError::InvalidKey(_))
+    ));
+
+    // Truncated/missing `pub` bytes must fail with InvalidKey
+    let bad_akp_json = r#"{"kty":"AKP","use":"sig","alg":"ML-DSA-65","pub":"AQAB"}"#;
+    let bad_akp: CoreJsonWebKey = serde_json::from_str(bad_akp_json).unwrap();
+    assert!(matches!(
+        bad_akp.verify_signature(&CoreJwsSigningAlgorithm::MlDsa65, message, &sig65),
+        Err(SignatureVerificationError::InvalidKey(_))
+    ));
+
+    // Missing `alg` on an AKP key must fail closed per RFC 9964
+    let mut no_alg_val = serde_json::to_value(&pk65).unwrap();
+    no_alg_val.as_object_mut().unwrap().remove("alg");
+    let no_alg_akp: CoreJsonWebKey = serde_json::from_value(no_alg_val).unwrap();
+    assert!(matches!(
+        no_alg_akp.verify_signature(&CoreJwsSigningAlgorithm::MlDsa65, message, &sig65),
+        Err(SignatureVerificationError::InvalidKey(_))
+    ));
+    assert!(no_alg_akp
+        .hash_bytes(b"justatest", &CoreJwsSigningAlgorithm::MlDsa65)
+        .is_err());
 }
 
 #[test]
