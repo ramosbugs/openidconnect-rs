@@ -63,6 +63,14 @@ pub struct CoreJsonWebKey {
     // are never part of the JWK set.
     #[serde(default, deserialize_with = "deserialize_option_or_none")]
     pub(crate) k: Option<Base64UrlEncodedBytes>,
+
+    // Algorithm Key Pair (RFC 9964 / ML-DSA) public key bytes.
+    #[serde(
+        rename = "pub",
+        default,
+        deserialize_with = "deserialize_option_or_none"
+    )]
+    pub(crate) pub_key: Option<Base64UrlEncodedBytes>,
 }
 impl CoreJsonWebKey {
     /// Instantiate a new RSA public key from the raw modulus (`n`) and public exponent (`e`),
@@ -83,6 +91,7 @@ impl CoreJsonWebKey {
             y: None,
             d: None,
             alg: None,
+            pub_key: None,
         }
     }
     /// Instantiate a new EC public key from the raw x (`x`) and y(`y`) part of the curve,
@@ -108,6 +117,7 @@ impl CoreJsonWebKey {
             y: Some(Base64UrlEncodedBytes::new(y)),
             d: None,
             alg: None,
+            pub_key: None,
         }
     }
 
@@ -129,6 +139,30 @@ impl CoreJsonWebKey {
             y: None,
             d: None,
             alg: None,
+            pub_key: None,
+        }
+    }
+
+    /// Instantiate a new Algorithm Key Pair (`kty: "AKP"`) public key (RFC 9964, e.g. ML-DSA)
+    /// from the raw `pub` verification key bytes, signing algorithm, and optional key ID.
+    pub fn new_akp(
+        pub_key: Vec<u8>,
+        alg: CoreJwsSigningAlgorithm,
+        kid: Option<JsonWebKeyId>,
+    ) -> Self {
+        Self {
+            kty: CoreJsonWebKeyType::AlgorithmKeyPair,
+            use_: Some(CoreJsonWebKeyUse::Signature),
+            kid,
+            n: None,
+            e: None,
+            k: None,
+            crv: None,
+            x: None,
+            y: None,
+            d: None,
+            alg: Some(JsonWebTokenAlgorithm::Signature(alg)),
+            pub_key: Some(Base64UrlEncodedBytes::new(pub_key)),
         }
     }
 }
@@ -167,6 +201,7 @@ impl JsonWebKey for CoreJsonWebKey {
             y: None,
             d: None,
             alg: None,
+            pub_key: None,
         }
     }
 
@@ -334,6 +369,11 @@ impl JsonWebKey for CoreJsonWebKey {
                     "Unsupported EdDSA curve {crv:?}"
                 ))),
             },
+            CoreJwsSigningAlgorithm::MlDsa44
+            | CoreJwsSigningAlgorithm::MlDsa65
+            | CoreJwsSigningAlgorithm::MlDsa87 => {
+                crypto::verify_mldsa_signature(self, signature_alg, message, signature)
+            }
             ref other => Err(SignatureVerificationError::UnsupportedAlg(
                 serde_plain::to_string(other).unwrap_or_else(|err| {
                     panic!("signature alg {other:?} failed to serialize to a string: {err}")
@@ -379,6 +419,13 @@ impl JsonWebKey for CoreJsonWebKey {
                 }
                 Some(ref crv) => Err(format!("Unsupported EdDSA curve {crv:?}")),
             },
+            CoreJwsSigningAlgorithm::MlDsa44
+            | CoreJwsSigningAlgorithm::MlDsa65
+            | CoreJwsSigningAlgorithm::MlDsa87 => {
+                let mut hasher = Sha512::new();
+                hasher.update(bytes);
+                Ok(hasher.finalize().to_vec())
+            }
             CoreJwsSigningAlgorithm::None => {
                 Err("Signature algorithm `none` has no corresponding hash algorithm".to_string())
             }
@@ -522,6 +569,7 @@ impl PrivateSigningKey for CoreEdDsaPrivateSigningKey {
                 d: None,
                 k: None,
                 alg: None,
+                pub_key: None,
             },
         }
     }
@@ -668,7 +716,125 @@ impl PrivateSigningKey for CoreRsaPrivateSigningKey {
             y: None,
             d: None,
             alg: None,
+            pub_key: None,
         }
+    }
+}
+
+enum MlDsaSigningKey {
+    MlDsa44(
+        Box<(
+            fips204::ml_dsa_44::PublicKey,
+            fips204::ml_dsa_44::PrivateKey,
+        )>,
+    ),
+    MlDsa65(
+        Box<(
+            fips204::ml_dsa_65::PublicKey,
+            fips204::ml_dsa_65::PrivateKey,
+        )>,
+    ),
+    MlDsa87(
+        Box<(
+            fips204::ml_dsa_87::PublicKey,
+            fips204::ml_dsa_87::PrivateKey,
+        )>,
+    ),
+}
+
+/// ML-DSA private key (FIPS 204 / RFC 9964).
+///
+/// This key can be used for signing messages, or converted to a `CoreJsonWebKey` (`kty: "AKP"`)
+/// for verifying them.
+pub struct CoreMlDsaPrivateSigningKey {
+    kid: Option<JsonWebKeyId>,
+    key_pair: MlDsaSigningKey,
+}
+
+impl CoreMlDsaPrivateSigningKey {
+    /// Derives an ML-DSA-44 key pair from a 32-byte FIPS 204 seed (`xi`).
+    pub fn from_ml_dsa_44_seed(seed: [u8; 32], kid: Option<JsonWebKeyId>) -> Self {
+        use fips204::traits::KeyGen;
+        let (pk, sk) = fips204::ml_dsa_44::KG::keygen_from_seed(&seed);
+        Self {
+            kid,
+            key_pair: MlDsaSigningKey::MlDsa44(Box::new((pk, sk))),
+        }
+    }
+
+    /// Derives an ML-DSA-65 key pair from a 32-byte FIPS 204 seed (`xi`).
+    pub fn from_ml_dsa_65_seed(seed: [u8; 32], kid: Option<JsonWebKeyId>) -> Self {
+        use fips204::traits::KeyGen;
+        let (pk, sk) = fips204::ml_dsa_65::KG::keygen_from_seed(&seed);
+        Self {
+            kid,
+            key_pair: MlDsaSigningKey::MlDsa65(Box::new((pk, sk))),
+        }
+    }
+
+    /// Derives an ML-DSA-87 key pair from a 32-byte FIPS 204 seed (`xi`).
+    pub fn from_ml_dsa_87_seed(seed: [u8; 32], kid: Option<JsonWebKeyId>) -> Self {
+        use fips204::traits::KeyGen;
+        let (pk, sk) = fips204::ml_dsa_87::KG::keygen_from_seed(&seed);
+        Self {
+            kid,
+            key_pair: MlDsaSigningKey::MlDsa87(Box::new((pk, sk))),
+        }
+    }
+}
+
+impl PrivateSigningKey for CoreMlDsaPrivateSigningKey {
+    type VerificationKey = CoreJsonWebKey;
+
+    fn sign(
+        &self,
+        signature_alg: &CoreJwsSigningAlgorithm,
+        message: &[u8],
+    ) -> Result<Vec<u8>, SigningError> {
+        use fips204::traits::Signer;
+
+        match (&self.key_pair, signature_alg) {
+            (MlDsaSigningKey::MlDsa44(pair), CoreJwsSigningAlgorithm::MlDsa44) => pair
+                .1
+                .try_sign(message, &[])
+                .map(|sig| sig.to_vec())
+                .map_err(|_| SigningError::CryptoError),
+            (MlDsaSigningKey::MlDsa65(pair), CoreJwsSigningAlgorithm::MlDsa65) => pair
+                .1
+                .try_sign(message, &[])
+                .map(|sig| sig.to_vec())
+                .map_err(|_| SigningError::CryptoError),
+            (MlDsaSigningKey::MlDsa87(pair), CoreJwsSigningAlgorithm::MlDsa87) => pair
+                .1
+                .try_sign(message, &[])
+                .map(|sig| sig.to_vec())
+                .map_err(|_| SigningError::CryptoError),
+            (_, other) => Err(SigningError::UnsupportedAlg(
+                serde_plain::to_string(other).unwrap_or_else(|err| {
+                    panic!("signature alg {other:?} failed to serialize to a string: {err}")
+                }),
+            )),
+        }
+    }
+
+    fn as_verification_key(&self) -> CoreJsonWebKey {
+        use fips204::traits::SerDes;
+
+        let (pub_bytes, alg) = match &self.key_pair {
+            MlDsaSigningKey::MlDsa44(pair) => (
+                pair.0.clone().into_bytes().to_vec(),
+                CoreJwsSigningAlgorithm::MlDsa44,
+            ),
+            MlDsaSigningKey::MlDsa65(pair) => (
+                pair.0.clone().into_bytes().to_vec(),
+                CoreJwsSigningAlgorithm::MlDsa65,
+            ),
+            MlDsaSigningKey::MlDsa87(pair) => (
+                pair.0.clone().into_bytes().to_vec(),
+                CoreJwsSigningAlgorithm::MlDsa87,
+            ),
+        };
+        CoreJsonWebKey::new_akp(pub_bytes, alg, self.kid.clone())
     }
 }
 
@@ -690,6 +856,9 @@ pub enum CoreJsonWebKeyType {
     /// Symmetric key.
     #[serde(rename = "oct")]
     Symmetric,
+    /// Algorithm Key Pair (RFC 9964, e.g. ML-DSA).
+    #[serde(rename = "AKP")]
+    AlgorithmKeyPair,
 }
 impl JsonWebKeyType for CoreJsonWebKeyType {}
 
