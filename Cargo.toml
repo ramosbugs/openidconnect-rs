@@ -76,8 +76,8 @@ getrandom = { version = "0.4", features = ["wasm_js"] }
 jiff = { version = "1.0", default-features = false, features = ["js"] }
 
 [dev-dependencies]
-color-backtrace = { version = "0.5" }
-env_logger = "0.9"
+color-backtrace = { version = "0.7" }
+env_logger = "0.11"
 pretty_assertions = "1.0"
 reqwest = { version = "0.12", features = ["blocking", "rustls-tls"], default-features = false }
 retry = "1.0"
