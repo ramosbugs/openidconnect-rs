@@ -1354,7 +1354,7 @@ dependencies = [
 [[package]]
 name = "oauth2"
 version = "5.1.0"
-source = "git+https://github.com/brianmacy/oauth2-rs?rev=d8d6d3c8bdfc61c86f52017053846dd594c0895e#d8d6d3c8bdfc61c86f52017053846dd594c0895e"
+source = "git+https://github.com/brianmacy/oauth2-rs?rev=c9e40cac8b8905fd485ff8eed9551ec27057f279#c9e40cac8b8905fd485ff8eed9551ec27057f279"
 dependencies = [
  "base64 0.22.1",
  "curl",

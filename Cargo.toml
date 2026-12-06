@@ -48,7 +48,7 @@ thiserror = "1.0"
 http = "1.0"
 itertools = "0.14"
 log = "0.4"
-oauth2 = { version = "5.0.0", git = "https://github.com/brianmacy/oauth2-rs", rev = "d8d6d3c8bdfc61c86f52017053846dd594c0895e", default-features = false }
+oauth2 = { version = "5.0.0", git = "https://github.com/brianmacy/oauth2-rs", rev = "c9e40cac8b8905fd485ff8eed9551ec27057f279", default-features = false }
 rand = "0.10.4"
 hmac = "0.13.0"
 rsa = { version = "0.10.0", features = ["pkcs1v15"] }
