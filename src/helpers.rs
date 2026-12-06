@@ -1,7 +1,6 @@
 use crate::types::localized::join_language_tag_key;
 use crate::{LanguageTag, LocalizedClaim};
 
-use chrono::{DateTime, TimeZone, Utc};
 use serde::de::value::MapDeserializer;
 use serde::de::{DeserializeOwned, Deserializer, Error, MapAccess, Visitor};
 use serde::{Deserialize, Serialize, Serializer};
@@ -404,62 +403,124 @@ impl Display for Boolean {
     }
 }
 
-/// Timestamp as seconds since the unix epoch, or optionally an ISO 8601 string.
+/// JWT `NumericDate` (seconds since the unix epoch), or optionally an RFC 3339 string.
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(untagged)]
-pub(crate) enum Timestamp {
+pub(crate) enum NumericDate {
     Seconds(serde_json::Number),
     #[cfg(feature = "accept-rfc3339-timestamps")]
     Rfc3339(String),
 }
-impl Timestamp {
+impl NumericDate {
     // The spec is ambiguous about whether seconds should be expressed as integers, or
     // whether floating-point values are allowed. For compatibility with a wide range of
     // clients, we round down to the nearest second.
-    pub(crate) fn from_utc(utc: &DateTime<Utc>) -> Self {
-        Timestamp::Seconds(utc.timestamp().into())
+    pub(crate) fn from_utc(utc: &jiff::Timestamp) -> Self {
+        // `Timestamp::as_second` truncates toward zero, so round pre-epoch timestamps with a
+        // fractional second down to the previous second.
+        let secs = utc.as_second();
+        let secs = if utc.subsec_nanosecond() < 0 {
+            secs - 1
+        } else {
+            secs
+        };
+        NumericDate::Seconds(secs.into())
     }
 
-    pub(crate) fn to_utc(&self) -> Result<DateTime<Utc>, ()> {
+    pub(crate) fn to_utc(&self) -> Result<jiff::Timestamp, ()> {
         match self {
-            Timestamp::Seconds(seconds) => {
+            NumericDate::Seconds(seconds) => {
                 let (secs, nsecs) = if seconds.is_i64() {
-                    (seconds.as_i64().ok_or(())?, 0u32)
+                    (seconds.as_i64().ok_or(())?, 0i32)
                 } else {
                     let secs_f64 = seconds.as_f64().ok_or(())?;
                     let secs = secs_f64.floor();
                     (
                         secs as i64,
-                        ((secs_f64 - secs) * 1_000_000_000.).floor() as u32,
+                        ((secs_f64 - secs) * 1_000_000_000.).floor() as i32,
                     )
                 };
-                Utc.timestamp_opt(secs, nsecs).single().ok_or(())
+                jiff::Timestamp::new(secs, nsecs).map_err(|_| ())
             }
             #[cfg(feature = "accept-rfc3339-timestamps")]
-            Timestamp::Rfc3339(iso) => {
-                let datetime = DateTime::parse_from_rfc3339(iso).map_err(|_| ())?;
-                Ok(datetime.into())
-            }
+            NumericDate::Rfc3339(iso) => parse_rfc3339(iso),
         }
     }
 }
 
-impl Display for Timestamp {
+/// Parses an RFC 3339 timestamp using the same grammar accepted by earlier releases of this crate:
+/// `YYYY-MM-DD(T|t| )HH:MM:SS[.fraction](Z|z|+HH:MM|-HH:MM)`, where fractional digits beyond
+/// nanosecond precision are ignored and offsets are limited to +/-23:59. This is stricter than
+/// `jiff`'s own parser, which also accepts other ISO 8601 and RFC 9557 forms.
+#[cfg(feature = "accept-rfc3339-timestamps")]
+fn parse_rfc3339(iso: &str) -> Result<jiff::Timestamp, ()> {
+    let bytes = iso.as_bytes();
+    let date_time = bytes.get(..19).ok_or(())?;
+    let date_time_valid = date_time.iter().enumerate().all(|(i, b)| match i {
+        4 | 7 => *b == b'-',
+        10 => matches!(b, b'T' | b't' | b' '),
+        13 | 16 => *b == b':',
+        _ => b.is_ascii_digit(),
+    });
+    if !date_time_valid {
+        return Err(());
+    }
+
+    let (fraction, offset) = match &iso[19..].split_once('.') {
+        Some(("", after_dot)) => {
+            let digits = after_dot.bytes().take_while(u8::is_ascii_digit).count();
+            if digits == 0 {
+                return Err(());
+            }
+            (&after_dot[..digits.min(9)], &after_dot[digits..])
+        }
+        _ => ("", &iso[19..]),
+    };
+    let offset_valid = match offset.as_bytes() {
+        [b'Z' | b'z'] => true,
+        [b'+' | b'-', h1, h2, b':', m1, m2] => {
+            [h1, h2, m1, m2].iter().all(|b| b.is_ascii_digit())
+                && (h1 - b'0') * 10 + (h2 - b'0') <= 23
+                && (m1 - b'0') * 10 + (m2 - b'0') <= 59
+        }
+        _ => false,
+    };
+    if !offset_valid {
+        return Err(());
+    }
+
+    // Normalize to a form jiff parses identically, then let jiff validate the field ranges.
+    let fraction = if fraction.is_empty() {
+        String::new()
+    } else {
+        format!(".{fraction}")
+    };
+    format!(
+        "{}T{}{fraction}{}",
+        &iso[..10],
+        &iso[11..19],
+        offset.to_ascii_uppercase()
+    )
+    .parse::<jiff::Timestamp>()
+    .map_err(|_| ())
+}
+
+impl Display for NumericDate {
     fn fmt(&self, f: &mut Formatter) -> Result<(), std::fmt::Error> {
         match self {
-            Timestamp::Seconds(seconds) => Display::fmt(seconds, f),
+            NumericDate::Seconds(seconds) => Display::fmt(seconds, f),
             #[cfg(feature = "accept-rfc3339-timestamps")]
-            Timestamp::Rfc3339(iso) => Display::fmt(iso, f),
+            NumericDate::Rfc3339(iso) => Display::fmt(iso, f),
         }
     }
 }
 
-impl<'de> DeserializeAs<'de, DateTime<Utc>> for Timestamp {
-    fn deserialize_as<D>(deserializer: D) -> Result<DateTime<Utc>, D::Error>
+impl<'de> DeserializeAs<'de, jiff::Timestamp> for NumericDate {
+    fn deserialize_as<D>(deserializer: D) -> Result<jiff::Timestamp, D::Error>
     where
         D: Deserializer<'de>,
     {
-        let seconds: Timestamp = Deserialize::deserialize(deserializer)?;
+        let seconds: NumericDate = Deserialize::deserialize(deserializer)?;
         seconds.to_utc().map_err(|_| {
             serde::de::Error::custom(format!(
                 "failed to parse `{seconds}` as UTC datetime (in seconds)"
@@ -468,12 +529,12 @@ impl<'de> DeserializeAs<'de, DateTime<Utc>> for Timestamp {
     }
 }
 
-impl SerializeAs<DateTime<Utc>> for Timestamp {
-    fn serialize_as<S>(source: &DateTime<Utc>, serializer: S) -> Result<S::Ok, S::Error>
+impl SerializeAs<jiff::Timestamp> for NumericDate {
+    fn serialize_as<S>(source: &jiff::Timestamp, serializer: S) -> Result<S::Ok, S::Error>
     where
         S: Serializer,
     {
-        Timestamp::from_utc(source).serialize(serializer)
+        NumericDate::from_utc(source).serialize(serializer)
     }
 }
 
@@ -516,5 +577,165 @@ mod serde_base64url_byte_array {
     {
         let base64_encoded = BASE64_URL_SAFE_NO_PAD.encode(v);
         serializer.serialize_str(&base64_encoded)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::NumericDate;
+
+    use jiff::Timestamp;
+
+    fn parse(json: &str) -> Result<Timestamp, ()> {
+        serde_json::from_str::<NumericDate>(json)
+            .map_err(|_| ())?
+            .to_utc()
+    }
+
+    fn serialize(timestamp: Timestamp) -> String {
+        serde_json::to_string(&NumericDate::from_utc(&timestamp)).unwrap()
+    }
+
+    #[test]
+    fn test_numeric_date_integer_round_trip() {
+        for secs in [1311281970, 0, -1, -1311281970] {
+            let timestamp = parse(&secs.to_string()).unwrap();
+            assert_eq!(Timestamp::from_second(secs).unwrap(), timestamp);
+            assert_eq!(secs.to_string(), serialize(timestamp));
+        }
+    }
+
+    #[test]
+    fn test_numeric_date_fractional_seconds() {
+        assert_eq!(
+            Timestamp::new(1311281970, 500_000_000).unwrap(),
+            parse("1311281970.5").unwrap()
+        );
+        assert_eq!(
+            Timestamp::new(-2, 500_000_000).unwrap(),
+            parse("-1.5").unwrap()
+        );
+        assert_eq!(Timestamp::from_second(1000).unwrap(), parse("1e3").unwrap());
+
+        // Fractional seconds are rounded down (not truncated toward zero) when serializing.
+        assert_eq!("1311281970", serialize(parse("1311281970.5").unwrap()));
+        assert_eq!("1311281970", serialize(parse("1311281970.999").unwrap()));
+        assert_eq!("-2", serialize(parse("-1.5").unwrap()));
+        assert_eq!("-1", serialize(Timestamp::new(0, -1).unwrap()));
+    }
+
+    #[test]
+    fn test_numeric_date_range() {
+        let max = Timestamp::MAX.as_second();
+        let min = Timestamp::MIN.as_second();
+        assert_eq!(
+            Timestamp::from_second(max).unwrap(),
+            parse(&max.to_string()).unwrap()
+        );
+        assert_eq!(
+            Timestamp::from_second(min).unwrap(),
+            parse(&min.to_string()).unwrap()
+        );
+        assert_eq!(max.to_string(), serialize(Timestamp::MAX));
+        assert_eq!(min.to_string(), serialize(Timestamp::MIN));
+
+        // Values outside the range of `jiff::Timestamp` (approximately years -9999 to 9999) are
+        // rejected.
+        assert_eq!(Err(()), parse(&(max + 1).to_string()));
+        assert_eq!(Err(()), parse(&(min - 1).to_string()));
+        // 9999-12-31T23:59:59Z is past `Timestamp::MAX` (9999-12-30T22:00:00.999999999Z).
+        assert_eq!(Err(()), parse("253402300799"));
+        assert_eq!(Err(()), parse(&u64::MAX.to_string()));
+        assert_eq!(Err(()), parse(&i64::MIN.to_string()));
+        assert_eq!(Err(()), parse("1e300"));
+        assert_eq!(Err(()), parse("-1e300"));
+    }
+
+    #[test]
+    fn test_numeric_date_rejects_non_numeric_strings() {
+        assert_eq!(Err(()), parse("\"1311281970\""));
+        assert_eq!(Err(()), parse("\"not a timestamp\""));
+        assert_eq!(Err(()), parse("true"));
+        assert_eq!(Err(()), parse("null"));
+    }
+
+    #[test]
+    #[cfg(not(feature = "accept-rfc3339-timestamps"))]
+    fn test_numeric_date_rejects_rfc3339_without_feature() {
+        assert_eq!(Err(()), parse("\"2021-12-22T02:10:37Z\""));
+    }
+
+    #[test]
+    #[cfg(feature = "accept-rfc3339-timestamps")]
+    fn test_numeric_date_rfc3339() {
+        let expected = Timestamp::from_second(1640139037).unwrap();
+        for accepted in [
+            "2021-12-22T02:10:37Z",
+            "2021-12-22T02:10:37.000Z",
+            "2021-12-22t02:10:37z",
+            "2021-12-22 02:10:37Z",
+            "2021-12-22T04:10:37+02:00",
+            "2021-12-21T21:10:37-05:00",
+            "2021-12-22T02:10:37+00:00",
+            "2021-12-22T02:10:37-00:00",
+        ] {
+            assert_eq!(
+                Ok(expected),
+                parse(&format!("\"{accepted}\"")),
+                "{accepted}"
+            );
+        }
+
+        assert_eq!(
+            Timestamp::new(1640139037, 123_456_789).unwrap(),
+            parse("\"2021-12-22T02:10:37.123456789Z\"").unwrap()
+        );
+        // RFC 3339 timestamps are serialized as integer seconds.
+        assert_eq!(
+            "1640139037",
+            serialize(parse("\"2021-12-22T02:10:37.999Z\"").unwrap())
+        );
+        // A leap second is represented as the preceding second.
+        assert_eq!(
+            1483228799,
+            parse("\"2016-12-31T23:59:60Z\"").unwrap().as_second()
+        );
+
+        // Fractional digits beyond nanosecond precision are ignored, as before.
+        assert_eq!(
+            Timestamp::new(1640139037, 123_456_789).unwrap(),
+            parse("\"2021-12-22T02:10:37.1234567891Z\"").unwrap()
+        );
+        assert_eq!(
+            Timestamp::from_second(1640052697).unwrap(),
+            parse("\"2021-12-22T02:10:37+23:59\"").unwrap()
+        );
+
+        // Forms outside the RFC 3339 grammar accepted by earlier releases are rejected, even
+        // where `jiff`'s own parser would accept them.
+        for rejected in [
+            "2021-12-22T02:10Z",
+            "2021-12-22T02Z",
+            "2021-12-22T02:10:37+02",
+            "2021-12-22T02:10:37+0200",
+            "20211222T021037Z",
+            "2021-12-22T02:10:37,5Z",
+            "2021-12-22T02:10:37.Z",
+            "2021-12-22T02:10:37+24:00",
+            "2021-12-22T02:10:37+02:60",
+            "2021-12-22T02:10:37Z[UTC]",
+            "2021-12-22T04:10:37+02:00[Europe/Paris]",
+            "+002021-12-22T02:10:37Z",
+            "2021-12-22T02:10:37 Z",
+            "2021-12-22T02:10:37",
+            "2021-12-22",
+            "2021-13-22T02:10:37Z",
+            "2021-02-30T02:10:37Z",
+            "2021-12-22T24:10:37Z",
+            "not a timestamp",
+            "",
+        ] {
+            assert_eq!(Err(()), parse(&format!("\"{rejected}\"")), "{rejected}");
+        }
     }
 }
