@@ -42,17 +42,13 @@ required-features = ["reqwest-blocking"]
 
 [dependencies]
 base64 = "0.22"
-# Disable 'time' dependency since it triggers RUSTSEC-2020-0071 and we don't need it.
-chrono = { version = "0.4", default-features = false, features = [
-    "clock",
-    "std",
-    "wasmbind"
-] }
+# Only UTC instants are needed, so no time zone database features are enabled.
+jiff = { version = "1.0", default-features = false, features = ["std"] }
 thiserror = "1.0"
 http = "1.0"
 itertools = "0.14"
 log = "0.4"
-oauth2 = { version = "5.0.0", default-features = false }
+oauth2 = { version = "5.0.0", git = "https://github.com/brianmacy/oauth2-rs", rev = "c9e40cac8b8905fd485ff8eed9551ec27057f279", default-features = false }
 rand = "0.10.4"
 hmac = "0.13.0"
 rsa = { version = "0.10.0", features = ["pkcs1v15"] }
@@ -74,9 +70,14 @@ ed25519-dalek = { version = "3", features = ["pem"] }
 # targets.
 getrandom = { version = "0.4", features = ["wasm_js"] }
 
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+# Use the JavaScript `Date` API for `Timestamp::now()` on wasm32-unknown-unknown, which otherwise
+# panics. This preserves the wasm32 behavior of upstream's previous date/time dependency.
+jiff = { version = "1.0", default-features = false, features = ["js"] }
+
 [dev-dependencies]
-color-backtrace = { version = "0.5" }
-env_logger = "0.9"
+color-backtrace = { version = "0.7" }
+env_logger = "0.11"
 pretty_assertions = "1.0"
 reqwest = { version = "0.12", features = ["blocking", "rustls-tls"], default-features = false }
 retry = "1.0"

@@ -4,7 +4,7 @@ use crate::core::{
     CoreJwsSigningAlgorithm, CoreRsaPrivateSigningKey, CoreUserInfoClaims,
     CoreUserInfoJsonWebToken, CoreUserInfoVerifier,
 };
-use crate::helpers::{Base64UrlEncodedBytes, Timestamp};
+use crate::helpers::{Base64UrlEncodedBytes, NumericDate};
 use crate::jwt::tests::{TEST_RSA_PRIV_KEY, TEST_RSA_PUB_KEY};
 use crate::jwt::{
     JsonWebToken, JsonWebTokenHeader, JsonWebTokenJsonPayloadSerde, JsonWebTokenType,
@@ -16,7 +16,7 @@ use crate::{
     SignatureVerificationError, StandardClaims, SubjectIdentifier, UserInfoError,
 };
 
-use chrono::{TimeZone, Utc};
+use jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -814,7 +814,7 @@ fn test_id_token_verified_claims() {
             CoreJsonWebKeySet::new(vec![rsa_key.clone()]),
         )
         .set_time_fn(|| {
-            Timestamp::Seconds(mock_current_time.load(Ordering::Relaxed).into())
+            NumericDate::Seconds(mock_current_time.load(Ordering::Relaxed).into())
                 .to_utc()
                 .unwrap()
         })
@@ -828,7 +828,7 @@ fn test_id_token_verified_claims() {
 
         let insecure_verifier = CoreIdTokenVerifier::new_insecure_without_verification()
             .set_time_fn(|| {
-                Timestamp::Seconds(mock_current_time.load(Ordering::Relaxed).into())
+                NumericDate::Seconds(mock_current_time.load(Ordering::Relaxed).into())
                     .to_utc()
                     .unwrap()
             });
@@ -989,7 +989,7 @@ fn test_id_token_verified_claims() {
             .set_auth_time_verifier_fn(|auth_time| {
                 assert_eq!(
                     auth_time.unwrap(),
-                    Timestamp::Seconds(1544928548.into()).to_utc().unwrap(),
+                    NumericDate::Seconds(1544928548.into()).to_utc().unwrap(),
                 );
                 Err("Invalid auth_time claim".to_string())
             })
@@ -1052,7 +1052,7 @@ fn test_id_token_verified_claims() {
             CoreJsonWebKeySet::new(vec![rsa_key.clone()]),
         )
         .set_time_fn(|| {
-            Timestamp::Seconds(mock_current_time.load(Ordering::Relaxed).into())
+            NumericDate::Seconds(mock_current_time.load(Ordering::Relaxed).into())
                 .to_utc()
                 .unwrap()
         });
@@ -1089,7 +1089,7 @@ fn test_id_token_verified_claims() {
             )
             .allow_any_alg()
             .set_time_fn(|| {
-                Timestamp::Seconds(mock_current_time.load(Ordering::Relaxed).into())
+                NumericDate::Seconds(mock_current_time.load(Ordering::Relaxed).into())
                     .to_utc()
                     .unwrap()
             });
@@ -1120,21 +1120,15 @@ fn test_new_id_token() {
         CoreIdTokenClaims::new(
             issuer.clone(),
             vec![Audience::new((*client_id).clone())],
-            Utc.timestamp_opt(1544932149, 0)
-                .single()
-                .expect("valid timestamp"),
-            Utc.timestamp_opt(1544928549, 0)
-                .single()
-                .expect("valid timestamp"),
+            Timestamp::from_second(1544932149).expect("valid timestamp"),
+            Timestamp::from_second(1544928549).expect("valid timestamp"),
             StandardClaims::new(SubjectIdentifier::new("subject".to_string())),
             Default::default(),
         )
         .set_nonce(Some(nonce.clone()))
         .set_auth_context_ref(Some(AuthenticationContextClass::new("the_acr".to_string())))
         .set_auth_time(Some(
-            Utc.timestamp_opt(1544928548, 0)
-                .single()
-                .expect("valid timestamp"),
+            Timestamp::from_second(1544928548).expect("valid timestamp"),
         )),
         &rsa_priv_key,
         CoreJwsSigningAlgorithm::RsaSsaPkcs1V15Sha256,
@@ -1162,7 +1156,7 @@ fn test_new_id_token() {
 
     let mock_current_time = AtomicUsize::new(1544932148);
     let time_fn = || {
-        Timestamp::Seconds(mock_current_time.load(Ordering::Relaxed).into())
+        NumericDate::Seconds(mock_current_time.load(Ordering::Relaxed).into())
             .to_utc()
             .unwrap()
     };
@@ -1335,11 +1329,7 @@ fn test_new_user_info_claims() {
             phone_number: None,
             phone_number_verified: None,
             address: None,
-            updated_at: Some(
-                Utc.timestamp_opt(1544928548, 0)
-                    .single()
-                    .expect("valid timestamp"),
-            ),
+            updated_at: Some(Timestamp::from_second(1544928548).expect("valid timestamp")),
         },
         Default::default(),
     );
@@ -1365,4 +1355,57 @@ fn test_new_user_info_claims() {
              YeSLeErhb6oTQ0a5gQ",
         serde_json::to_value(claims_jwt).unwrap().as_str().unwrap()
     );
+}
+
+#[test]
+fn test_id_token_expiration_boundary() {
+    let client_id = ClientId::new("my_client".to_string());
+    let issuer = IssuerUrl::new("https://example.com".to_string()).unwrap();
+    let nonce = Nonce::new("the_nonce".to_string());
+    let rsa_priv_key = CoreRsaPrivateSigningKey::from_pem(TEST_RSA_PRIV_KEY, None).unwrap();
+    let expiration = Timestamp::from_second(1544932149).unwrap();
+
+    let id_token = CoreIdToken::new(
+        CoreIdTokenClaims::new(
+            issuer.clone(),
+            vec![Audience::new((*client_id).clone())],
+            expiration,
+            Timestamp::from_second(1544928549).unwrap(),
+            StandardClaims::new(SubjectIdentifier::new("subject".to_string())),
+            Default::default(),
+        )
+        .set_nonce(Some(nonce.clone())),
+        &rsa_priv_key,
+        CoreJwsSigningAlgorithm::RsaSsaPkcs1V15Sha256,
+        None,
+        None,
+    )
+    .unwrap();
+
+    let rsa_pub_key =
+        serde_json::from_str::<CoreJsonWebKey>(TEST_RSA_PUB_KEY).expect("deserialization failed");
+    let verifier_at = |now: Timestamp| {
+        CoreIdTokenVerifier::new_public_client(
+            client_id.clone(),
+            issuer.clone(),
+            CoreJsonWebKeySet::new(vec![rsa_pub_key.clone()]),
+        )
+        .set_time_fn(move || now)
+    };
+
+    // One nanosecond before expiration is still valid.
+    id_token
+        .claims(
+            &verifier_at(expiration - SignedDuration::from_nanos(1)),
+            &nonce,
+        )
+        .expect("token should not be expired yet");
+
+    // The token is expired at exactly the expiration time and afterwards.
+    for now in [expiration, expiration + SignedDuration::from_nanos(1)] {
+        match id_token.claims(&verifier_at(now), &nonce) {
+            Err(ClaimsVerificationError::Expired(_)) => {}
+            other => panic!("unexpected result at {now}: {other:?}"),
+        }
+    }
 }
