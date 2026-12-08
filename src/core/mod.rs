@@ -24,7 +24,7 @@ use std::fmt::Display;
 
 pub use crate::core::jwk::{
     CoreEdDsaPrivateSigningKey, CoreHmacKey, CoreJsonCurveType, CoreJsonWebKey, CoreJsonWebKeyType,
-    CoreJsonWebKeyUse, CoreRsaPrivateSigningKey,
+    CoreJsonWebKeyUse, CoreMlDsaPrivateSigningKey, CoreRsaPrivateSigningKey,
 };
 
 pub use oauth2::basic::{
@@ -652,6 +652,15 @@ pub enum CoreJwsSigningAlgorithm {
     /// EdDSA signature (algorithm depends on `crv` header).
     #[serde(rename = "EdDSA")]
     EdDsa,
+    /// ML-DSA-44 post-quantum digital signature (FIPS 204 / RFC 9964).
+    #[serde(rename = "ML-DSA-44")]
+    MlDsa44,
+    /// ML-DSA-65 post-quantum digital signature (FIPS 204 / RFC 9964).
+    #[serde(rename = "ML-DSA-65")]
+    MlDsa65,
+    /// ML-DSA-87 post-quantum digital signature (FIPS 204 / RFC 9964).
+    #[serde(rename = "ML-DSA-87")]
+    MlDsa87,
     /// No digital signature or MAC performed.
     ///
     /// # Security Warning
@@ -682,6 +691,9 @@ impl JwsSigningAlgorithm for CoreJwsSigningAlgorithm {
             | CoreJwsSigningAlgorithm::EcdsaP384Sha384
             | CoreJwsSigningAlgorithm::EcdsaP521Sha512 => Some(CoreJsonWebKeyType::EllipticCurve),
             CoreJwsSigningAlgorithm::EdDsa => Some(CoreJsonWebKeyType::OctetKeyPair),
+            CoreJwsSigningAlgorithm::MlDsa44
+            | CoreJwsSigningAlgorithm::MlDsa65
+            | CoreJwsSigningAlgorithm::MlDsa87 => Some(CoreJsonWebKeyType::AlgorithmKeyPair),
             CoreJwsSigningAlgorithm::None => None,
         }
     }

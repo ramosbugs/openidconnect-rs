@@ -69,6 +69,8 @@ serde-value = "0.7"
 url = { version = "2.4", features = ["serde"] }
 subtle = "2.4"
 ed25519-dalek = { version = "3", features = ["pem"] }
+ml-dsa = { version = "0.1", default-features = false, features = ["alloc", "rand_core", "zeroize"] }
+shake = "0.1"
 
 # For backward compatibility with earlier 4.x releases, enables the `wasm_js` feature on WASM
 # targets.
