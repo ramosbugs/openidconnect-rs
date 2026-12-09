@@ -1,5 +1,33 @@
 # Upgrade Guide
 
+## Upgrading from 4.1 to 4.2
+
+The 4.2 release updates the transitive HTTP client to enable post-quantum (PQ) TLS by default,
+in line with the recent NSA/CISA/White House PQC advisory and the Rust Foundation's
+[*Rust, Post-Quantum Cryptography, and You*](https://rustfoundation.org/media/rust-post-quantum-cryptography-and-you/)
+guidance. No code changes are required for typical users.
+
+### Post-Quantum TLS is now the default with `rustls-tls`
+
+The `oauth2` dependency has been updated to 5.1.x, which selects `reqwest` 0.13. On reqwest 0.13,
+the `rustls-tls` feature maps to `reqwest/rustls`, which uses the `aws-lc-rs` TLS provider. Combined
+with rustls 0.23.48 (which prefers the `X25519MLKEM768` hybrid post-quantum key exchange
+unconditionally on the `aws-lc-rs` provider), the default configuration now performs PQ key exchange
+with no extra feature flags.
+
+The `ring` crypto provider, which has no post-quantum support and is deprecated by rustls 0.23.48,
+is no longer pulled in by the default features. If you previously depended on `ring` being present
+in the dependency tree, take note.
+
+The public `rustls-tls` feature name is preserved, so existing `Cargo.toml` files keep working
+unchanged.
+
+### `native-tls` has no PQ support on macOS
+
+If you use the `native-tls` feature instead of `rustls-tls`, PQ availability is system-dependent
+(OpenSSL 3.5+ on non-macOS platforms). **There is no PQ support on macOS**, where `native-tls` is
+backed by the deprecated Secure Transport API. Prefer `rustls-tls` when PQ matters to you.
+
 ## Upgrading from 3.x to 4.x
 
 The 4.0 release includes breaking changes to address several long-standing API issues, along with

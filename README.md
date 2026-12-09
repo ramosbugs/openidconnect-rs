@@ -30,6 +30,25 @@ older than 6 months will no longer be considered SemVer breaking changes and wil
 new major version number for this crate. MSRV changes will coincide with minor version updates
 and will not happen in patch releases.
 
+## Post-Quantum Cryptography
+
+When the default `rustls-tls` feature is enabled, the HTTP client pulled in transitively via the
+`oauth2` crate uses `reqwest` 0.13 with the `aws-lc-rs` TLS provider, which prefers the
+`X25519MLKEM768` hybrid post-quantum key exchange (rustls 0.23.48+). PQ key exchange is active by
+default — no extra feature flags are required, including when `default-features = false` is set on
+this crate and `rustls-tls` is re-enabled. The `ring` crypto provider, which has no post-quantum
+support and is deprecated by rustls 0.23.48, is no longer pulled in by the default features.
+
+If you use the `native-tls` feature instead, PQ availability is system-dependent (OpenSSL 3.5+ on
+non-macOS platforms; **not available on macOS**, where `native-tls` is backed by the deprecated
+Secure Transport API). Prefer `rustls-tls` when PQ matters to you.
+
+End-to-end PQ also requires server-side support for a PQ key exchange algorithm; this crate only
+controls the client side.
+
+See the Rust Foundation's [*Rust, Post-Quantum Cryptography, and You*](https://rustfoundation.org/media/rust-post-quantum-cryptography-and-you/)
+post for ecosystem-wide guidance.
+
 ## Standards
 
 * [OpenID Connect Core](https://openid.net/specs/openid-connect-core-1_0.html)
