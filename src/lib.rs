@@ -45,7 +45,7 @@
 //!
 //! For the HTTP client modes described above, the following HTTP client implementations can be
 //! used:
-//!  * **[`reqwest`]**
+//!  * **[`reqwest`] 0.12**
 //!
 //!    The `reqwest` HTTP client supports both the synchronous and asynchronous modes and is enabled
 //!    by default.
@@ -55,6 +55,12 @@
 //!
 //!    Asynchronous client: [`reqwest::Client`] (requires either
 //!    the `reqwest` or `reqwest-blocking` feature flags)
+//!
+//!  * **[`reqwest`] 0.13**
+//!
+//!    Support for `reqwest` 0.13 is provided by the
+//!    [`oauth2-reqwest`](https://docs.rs/oauth2-reqwest/latest) crate. Please refer to that
+//!    crate's documentation for usage instructions.
 //!
 //!  * **[`curl`]**
 //!
