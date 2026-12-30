@@ -1,13 +1,14 @@
 #![allow(clippy::cognitive_complexity, clippy::expect_fun_call)]
 
 use log::{error, warn};
+use oauth2_reqwest::ReqwestBlockingClient;
 use openidconnect::core::{
     CoreApplicationType, CoreClientRegistrationRequest, CoreClientRegistrationResponse,
     CoreProviderMetadata,
 };
 use openidconnect::{
     ClientContactEmail, ClientName, HttpClientError, HttpRequest, HttpResponse, IssuerUrl,
-    RedirectUrl,
+    RedirectUrl, SyncHttpClient,
 };
 
 use std::cell::RefCell;
@@ -73,7 +74,6 @@ pub fn init_log(test_id: &'static str) {
 }
 
 // FIXME: just clone `request` directly once we update `http` to 1.0, which implements `Clone`.
-#[cfg(feature = "reqwest-blocking")]
 pub(crate) fn clone_request(request: &HttpRequest) -> HttpRequest {
     let mut request_copy = http::Request::builder()
         .method(request.method().to_owned())
@@ -95,16 +95,7 @@ pub fn http_client(request: HttpRequest) -> Result<HttpResponse, HttpClientError
             Duration::from_millis(500)
         }),
         || -> Result<HttpResponse, HttpClientError<reqwest::Error>> {
-            #[cfg(feature = "reqwest-blocking")]
-            {
-                use openidconnect::SyncHttpClient;
-                reqwest::blocking::Client::default().call(clone_request(&request))
-            }
-            #[cfg(not(feature = "reqwest-blocking"))]
-            {
-                let _ = &request;
-                panic!("reqwest-blocking feature is required")
-            }
+            ReqwestBlockingClient::default().call(clone_request(&request))
         },
     )
     .map_err(|err| match err {

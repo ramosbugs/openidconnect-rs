@@ -23,8 +23,9 @@
 //!
 //! # Importing `openidconnect`: selecting an HTTP client interface
 //!
-//!
-//! This library offers a flexible HTTP client interface with two modes:
+//! This crate does **not** bundle an HTTP client. Instead, it offers a flexible HTTP client
+//! interface that can be used with a companion crate or a custom client (see
+//! [HTTP Clients](#http-clients) below). The interface has two modes:
 //!  * **Synchronous (blocking)**
 //!
 //!    NOTE: Be careful not to use a blocking HTTP client within `async` Rust code, which may panic
@@ -38,29 +39,19 @@
 //! To prevent
 //! [SSRF](https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html)
 //! vulnerabilities, be sure to configure the HTTP client **not to follow redirects**. For example,
-//! use [`redirect::Policy::none`](reqwest::redirect::Policy::none) when using
-//! [`reqwest`], or
+//! use
+//! [`redirect::Policy::none`](https://docs.rs/reqwest/latest/reqwest/redirect/struct.Policy.html#method.none)
+//! when using [`reqwest`](https://docs.rs/reqwest/latest), or
 //! [`max_redirects(0)`](https://docs.rs/ureq/latest/ureq/config/struct.ConfigBuilder.html#method.max_redirects)
 //! when using [`ureq`](https://docs.rs/ureq/latest).
 //!
 //! ## HTTP Clients
 //!
-//! For the HTTP client modes described above, the following HTTP client implementations can be
-//! used:
-//!  * **[`reqwest`] 0.12**
+//! HTTP client implementations are provided by separate crates, which must be added to your
+//! `Cargo.toml` alongside `openidconnect`. The following options are available:
+//!  * **[`reqwest`](https://docs.rs/reqwest/latest)**
 //!
-//!    The `reqwest` HTTP client supports both the synchronous and asynchronous modes and is enabled
-//!    by default.
-//!
-//!    Synchronous client: [`reqwest::blocking::Client`]
-//!    (requires the `reqwest-blocking` feature flag)
-//!
-//!    Asynchronous client: [`reqwest::Client`] (requires either
-//!    the `reqwest` or `reqwest-blocking` feature flags)
-//!
-//!  * **[`reqwest`] 0.13**
-//!
-//!    Support for `reqwest` 0.13 is provided by the
+//!    Support for `reqwest` (synchronous and asynchronous) is provided by the
 //!    [`oauth2-reqwest`](https://docs.rs/oauth2-reqwest/latest) crate. Please refer to that
 //!    crate's documentation for usage instructions.
 //!
@@ -72,14 +63,8 @@
 //!
 //!  * **Custom**
 //!
-//!    In addition to the clients above, users may define their own HTTP clients, which must accept
-//!    an [`HttpRequest`] and return an [`HttpResponse`] or error. Users writing their own clients
-//!    may wish to disable the default `reqwest` dependency by specifying
-//!    `default-features = false` in `Cargo.toml` (replacing `...` with the desired version of this
-//!    crate):
-//!    ```toml
-//!    openidconnect = { version = "...", default-features = false }
-//!    ```
+//!    Instead of using the crates above, users may define their own HTTP clients, which must accept
+//!    an [`HttpRequest`] and return an [`HttpResponse`] or error.
 //!
 //!    Synchronous HTTP clients should implement the [`SyncHttpClient`] trait, which is
 //!    automatically implemented for any function/closure that implements:
@@ -130,6 +115,9 @@
 //!
 //! ### Example
 //!
+//! This example uses the [`oauth2-reqwest`](https://docs.rs/oauth2-reqwest/latest) crate with its
+//! `blocking` feature flag enabled.
+//!
 //! ```rust,no_run
 //! use anyhow::anyhow;
 //! use openidconnect::{
@@ -154,17 +142,16 @@
 //!   CoreResponseType,
 //!   CoreUserInfoClaims,
 //! };
-//! # #[cfg(feature = "reqwest-blocking")]
-//! use openidconnect::reqwest;
+//! use oauth2_reqwest::ReqwestBlockingClient;
 //! use url::Url;
 //!
-//! # #[cfg(feature = "reqwest-blocking")]
 //! # fn err_wrapper() -> Result<(), anyhow::Error> {
-//! let http_client = reqwest::blocking::ClientBuilder::new()
+//! let reqwest_client = reqwest::blocking::ClientBuilder::new()
 //!     // Following redirects opens the client up to SSRF vulnerabilities.
 //!     .redirect(reqwest::redirect::Policy::none())
 //!     .build()
 //!     .expect("Client should build");
+//! let http_client = ReqwestBlockingClient::from(reqwest_client);
 //!
 //! // Use OpenID Connect Discovery to fetch the provider metadata.
 //! let provider_metadata = CoreProviderMetadata::discover(
@@ -501,6 +488,8 @@
 //!
 //! ## Example
 //!
+//! This example uses the [`oauth2-reqwest`](https://docs.rs/oauth2-reqwest/latest) crate.
+//!
 //! ```rust,no_run
 //! use anyhow::anyhow;
 //! use openidconnect::{
@@ -524,18 +513,17 @@
 //!   CoreProviderMetadata,
 //!   CoreResponseType,
 //! };
-//! # #[cfg(feature = "reqwest")]
-//! use openidconnect::reqwest;
+//! use oauth2_reqwest::ReqwestClient;
 //! use url::Url;
 //!
 //!
-//! # #[cfg(feature = "reqwest")]
 //! # async fn err_wrapper() -> Result<(), anyhow::Error> {
-//! let http_client = reqwest::ClientBuilder::new()
+//! let reqwest_client = reqwest::ClientBuilder::new()
 //!     // Following redirects opens the client up to SSRF vulnerabilities.
 //!     .redirect(reqwest::redirect::Policy::none())
 //!     .build()
 //!     .expect("Client should build");
+//! let http_client = ReqwestClient::from(reqwest_client);
 //!
 //! // Use OpenID Connect Discovery to fetch the provider metadata.
 //! let provider_metadata = CoreProviderMetadata::discover_async(
@@ -678,9 +666,6 @@ pub use oauth2::{
 /// Public re-exports of types used for HTTP client interfaces.
 pub use oauth2::http;
 pub use oauth2::url;
-
-#[cfg(any(feature = "reqwest", feature = "reqwest-blocking"))]
-pub use oauth2::reqwest;
 
 pub use crate::authorization::{AuthenticationFlow, AuthorizationRequest};
 pub use crate::claims::{

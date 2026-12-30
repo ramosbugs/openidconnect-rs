@@ -14,13 +14,13 @@
 //! ...and follow the instructions.
 //!
 
+use oauth2_reqwest::ReqwestBlockingClient;
 use openidconnect::core::{
     CoreAuthDisplay, CoreClaimName, CoreClaimType, CoreClient, CoreClientAuthMethod, CoreGrantType,
     CoreIdTokenClaims, CoreIdTokenVerifier, CoreJsonWebKey, CoreJweContentEncryptionAlgorithm,
     CoreJweKeyManagementAlgorithm, CoreResponseMode, CoreResponseType, CoreRevocableToken,
     CoreSubjectIdentifierType,
 };
-use openidconnect::reqwest;
 use openidconnect::{
     AdditionalProviderMetadata, AuthenticationFlow, AuthorizationCode, ClientId, ClientSecret,
     CsrfToken, IssuerUrl, Nonce, OAuth2TokenResponse, ProviderMetadata, RedirectUrl, RevocationUrl,
@@ -84,7 +84,7 @@ fn main() {
             unreachable!();
         });
 
-    let http_client = reqwest::blocking::ClientBuilder::new()
+    let reqwest_client = reqwest::blocking::ClientBuilder::new()
         // Following redirects opens the client up to SSRF vulnerabilities.
         .redirect(reqwest::redirect::Policy::none())
         .build()
@@ -92,6 +92,7 @@ fn main() {
             handle_error(&err, "Failed to build HTTP client");
             unreachable!();
         });
+    let http_client = ReqwestBlockingClient::from(reqwest_client);
 
     // Fetch Google's OpenID Connect discovery document.
     //

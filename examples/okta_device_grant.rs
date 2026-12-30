@@ -15,13 +15,13 @@
 //! ...and follow the instructions.
 //!
 
+use oauth2_reqwest::ReqwestBlockingClient;
 use openidconnect::core::{
     CoreAuthDisplay, CoreClaimName, CoreClaimType, CoreClient, CoreClientAuthMethod,
     CoreDeviceAuthorizationResponse, CoreGrantType, CoreJsonWebKey,
     CoreJweContentEncryptionAlgorithm, CoreJweKeyManagementAlgorithm, CoreResponseMode,
     CoreResponseType, CoreSubjectIdentifierType,
 };
-use openidconnect::reqwest;
 use openidconnect::{
     AdditionalProviderMetadata, AuthType, ClientId, ClientSecret, DeviceAuthorizationUrl,
     IssuerUrl, ProviderMetadata, Scope,
@@ -79,7 +79,7 @@ fn main() -> Result<(), anyhow::Error> {
         unreachable!();
     });
 
-    let http_client = reqwest::blocking::ClientBuilder::new()
+    let reqwest_client = reqwest::blocking::ClientBuilder::new()
         // Following redirects opens the client up to SSRF vulnerabilities.
         .redirect(reqwest::redirect::Policy::none())
         .build()
@@ -87,6 +87,7 @@ fn main() -> Result<(), anyhow::Error> {
             handle_error(&err, "Failed to build HTTP client");
             unreachable!();
         });
+    let http_client = ReqwestBlockingClient::from(reqwest_client);
 
     // Fetch Okta's OpenID Connect discovery document.
     let provider_metadata = DeviceProviderMetadata::discover(&issuer_url, &http_client)

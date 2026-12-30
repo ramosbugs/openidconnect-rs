@@ -2,6 +2,48 @@
 
 ## Upgrading from 4.x to 5.x
 
+The 5.0 release upgrades the underlying [`oauth2`](https://docs.rs/oauth2/latest) crate to 6.0,
+which no longer bundles any HTTP clients. Clients are now provided by separate crates, or you can
+implement the `AsyncHttpClient` and/or `SyncHttpClient` traits for custom clients.
+
+If your application also depends directly on `oauth2`, upgrade it to the same version used by this
+crate and see that crate's
+[upgrade guide](https://github.com/ramosbugs/oauth2-rs/blob/main/UPGRADE.md).
+
+### Use the `oauth2-reqwest` crate for the `reqwest` HTTP client
+
+This crate no longer depends on `reqwest`. The `reqwest` client is now provided by the separate
+[`oauth2-reqwest`](https://docs.rs/oauth2-reqwest/latest) crate, which supports `reqwest` 0.13. This
+allows new `reqwest` versions to be supported without breaking changes to `openidconnect`.
+
+The following have been removed from `openidconnect`:
+* The `reqwest`, `reqwest-blocking`, `rustls-tls`, and `native-tls` feature flags. There are no
+  longer any default features.
+* The `openidconnect::reqwest` re-export.
+* The `AsyncHttpClient` and `SyncHttpClient` implementations for `reqwest::Client` and
+  `reqwest::blocking::Client`, respectively.
+
+To continue using `reqwest`:
+1. Remove the feature flags above from your `openidconnect` dependency, and add `oauth2-reqwest` and
+   `reqwest` to your `Cargo.toml`:
+   ```toml
+   openidconnect = "5.0.0-alpha.1"
+   # The `blocking` feature is only needed for the synchronous client.
+   oauth2-reqwest = { version = "0.2.0-alpha.1", features = ["blocking"] }
+   # A TLS provider (e.g., `rustls` or `native-tls`) is required.
+   reqwest = { version = "0.13", features = ["rustls"] }
+   ```
+2. Replace `openidconnect::reqwest` with `reqwest`, and wrap the client in `ReqwestClient`
+   (asynchronous) or `ReqwestBlockingClient` (synchronous):
+   ```rust
+   let reqwest_client = reqwest::ClientBuilder::new()
+       // Following redirects opens the client up to SSRF vulnerabilities.
+       .redirect(reqwest::redirect::Policy::none())
+       .build()
+       .expect("Client should build");
+   let http_client = oauth2_reqwest::ReqwestClient::from(reqwest_client);
+   ```
+
 ### Use the `oauth2-ureq` crate for the `ureq` HTTP client
 
 The `ureq` feature flag, the `openidconnect::ureq` re-export, and the `SyncHttpClient`
@@ -39,6 +81,45 @@ Support for the `curl` HTTP client has been removed, including the `curl` featur
 `openidconnect::CurlHttpClient`, and the `openidconnect::curl` re-export. Synchronous alternatives
 include `oauth2_reqwest::ReqwestBlockingClient` and `oauth2_ureq::UreqClient` (see above). To
 continue using `curl`, implement the `SyncHttpClient` trait for a custom client.
+
+### Use `jiff` instead of `chrono` for types re-exported from `oauth2`
+
+The `oauth2` crate has replaced `chrono` with [`jiff`](https://docs.rs/jiff/1) 1.x. The following
+items re-exported by `openidconnect` now use `jiff::Timestamp` instead of `chrono::DateTime<Utc>`:
+* The `exp()`, `iat()`, and `nbf()` methods of the `TokenIntrospectionResponse` trait, including
+  any custom implementations of this trait.
+* `StandardTokenIntrospectionResponse::set_exp()`, `set_iat()`, and `set_nbf()`.
+* The time function passed to `DeviceAccessTokenRequest::set_time_fn()`. For example, replace
+  `chrono::Utc::now` with `jiff::Timestamp::now`.
+
+`jiff::Timestamp` supports a smaller range than `chrono::DateTime<Utc>`. Introspection response
+timestamps outside this range are clamped to the nearest supported value. In particular,
+`253402300799` (9999-12-31T23:59:59Z), which may be used to indicate that a token never expires, is
+returned as `253402207200` (9999-12-30T22:00:00Z).
+
+The types defined by `openidconnect` itself, such as `IdTokenClaims` and `IdTokenVerifier`, continue
+to use `chrono`.
+
+### Update uses of the device authorization flow
+
+`DeviceAccessTokenRequest::request()` and `request_async()` now stop polling once `expires_in` has
+elapsed since the device authorization response was received. Previously, this was measured from the
+start of polling, which could be after the device code had already expired. If an explicit `timeout`
+is specified, it can no longer extend polling past the device code's expiration.
+
+If you call `DeviceAccessTokenRequest::set_time_fn()` (e.g., to use a mock clock in tests), also
+pass a function that uses the same clock to the new `DeviceAuthorizationRequest::set_time_fn()`
+method. Otherwise, polling may stop too early or too late.
+
+`DeviceAccessTokenRequest` no longer has a separate lifetime parameter for its time function. If you
+specify this type's lifetimes explicitly, replace `DeviceAccessTokenRequest<'a, 'b, TR, EF>` with
+`DeviceAccessTokenRequest<'a, TR, EF>`.
+
+`DeviceAuthorizationResponse` (including `CoreDeviceAuthorizationResponse`) no longer implements
+`Deserialize`, since the server's response doesn't include the time at which it was received. Use
+`DeviceAuthorizationResponse::from_json()` instead, which also takes that time. Clients that save a
+response and restore it later should also save the time returned by the new `received_at()` method.
+The serialized form of this type has not changed.
 
 ## Upgrading from 3.x to 4.x
 

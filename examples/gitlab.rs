@@ -16,11 +16,11 @@
 //! ...and follow the instructions.
 //!
 
+use oauth2_reqwest::ReqwestBlockingClient;
 use openidconnect::core::{
     CoreClient, CoreGenderClaim, CoreIdTokenClaims, CoreIdTokenVerifier, CoreProviderMetadata,
     CoreResponseType,
 };
-use openidconnect::reqwest;
 use openidconnect::{AdditionalClaims, UserInfoClaims};
 use openidconnect::{
     AuthenticationFlow, AuthorizationCode, ClientId, ClientSecret, CsrfToken, IssuerUrl, Nonce,
@@ -68,7 +68,7 @@ fn main() {
         unreachable!();
     });
 
-    let http_client = reqwest::blocking::ClientBuilder::new()
+    let reqwest_client = reqwest::blocking::ClientBuilder::new()
         // Following redirects opens the client up to SSRF vulnerabilities.
         .redirect(reqwest::redirect::Policy::none())
         .build()
@@ -76,6 +76,7 @@ fn main() {
             handle_error(&err, "Failed to build HTTP client");
             unreachable!();
         });
+    let http_client = ReqwestBlockingClient::from(reqwest_client);
 
     // Fetch GitLab's OpenID Connect discovery document.
     let provider_metadata = CoreProviderMetadata::discover(&issuer_url, &http_client)
