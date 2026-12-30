@@ -62,13 +62,6 @@
 //!    [`oauth2-reqwest`](https://docs.rs/oauth2-reqwest/latest) crate. Please refer to that
 //!    crate's documentation for usage instructions.
 //!
-//!  * **[`curl`]**
-//!
-//!    The `curl` HTTP client only supports the synchronous HTTP client mode and can be enabled in
-//!    `Cargo.toml` via the `curl` feature flag.
-//!
-//!    Synchronous client: [`CurlHttpClient`]
-//!
 //!  * **[`ureq`]**
 //!
 //!    The `ureq` HTTP client is a simple HTTP client with minimal dependencies. It only supports
@@ -685,15 +678,6 @@ pub use oauth2::{
 /// Public re-exports of types used for HTTP client interfaces.
 pub use oauth2::http;
 pub use oauth2::url;
-
-#[cfg(all(feature = "curl", not(target_arch = "wasm32")))]
-pub use oauth2::curl;
-
-#[cfg(all(feature = "curl", not(target_arch = "wasm32")))]
-pub use oauth2::CurlHttpClient;
-
-#[cfg(all(feature = "curl", target_arch = "wasm32"))]
-compile_error!("wasm32 is not supported with the `curl` feature. Use the `reqwest` backend or a custom backend for wasm32 support");
 
 #[cfg(any(feature = "reqwest", feature = "reqwest-blocking"))]
 pub use oauth2::reqwest;

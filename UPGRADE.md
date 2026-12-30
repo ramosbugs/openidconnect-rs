@@ -1,5 +1,14 @@
 # Upgrade Guide
 
+## Upgrading from 4.x to 5.x
+
+### Replace the `curl` HTTP client
+
+Support for the `curl` HTTP client has been removed, including the `curl` feature flag,
+`openidconnect::CurlHttpClient`, and the `openidconnect::curl` re-export. Synchronous alternatives
+include `oauth2_reqwest::ReqwestBlockingClient` and `oauth2_ureq::UreqClient` (see above). To
+continue using `curl`, implement the `SyncHttpClient` trait for a custom client.
+
 ## Upgrading from 3.x to 4.x
 
 The 4.0 release includes breaking changes to address several long-standing API issues, along with

@@ -91,8 +91,7 @@ where
     }
 
     /// Fetch a remote JSON Web Key Set from the specified `url` using the given `http_client`
-    /// (e.g., [`reqwest::blocking::Client`](crate::reqwest::blocking::Client) or
-    /// [`CurlHttpClient`](crate::CurlHttpClient)).
+    /// (e.g., [`reqwest::blocking::Client`](crate::reqwest::blocking::Client)).
     pub fn fetch<C>(
         url: &JsonWebKeySetUrl,
         http_client: &C,
