@@ -13,6 +13,7 @@ use rsa::pkcs1::DecodeRsaPrivateKey;
 use serde::{Deserialize, Serialize};
 use serde_with::skip_serializing_none;
 use sha2::{Digest, Sha256, Sha384, Sha512};
+use zeroize::{ZeroizeOnDrop, Zeroizing};
 
 #[cfg(test)]
 mod tests;
@@ -58,12 +59,12 @@ pub struct CoreJsonWebKey {
     pub(crate) y: Option<Base64UrlEncodedBytes>,
 
     #[serde(default, deserialize_with = "deserialize_option_or_none")]
-    pub(crate) d: Option<Base64UrlEncodedBytes>,
+    pub(crate) d: Option<Zeroizing<Base64UrlEncodedBytes>>,
 
     // Used for symmetric keys, which we only generate internally from the client secret; these
     // are never part of the JWK set.
     #[serde(default, deserialize_with = "deserialize_option_or_none")]
-    pub(crate) k: Option<Base64UrlEncodedBytes>,
+    pub(crate) k: Option<Zeroizing<Base64UrlEncodedBytes>>,
 }
 impl CoreJsonWebKey {
     /// Instantiate a new RSA public key from the raw modulus (`n`) and public exponent (`e`),
@@ -162,7 +163,7 @@ impl JsonWebKey for CoreJsonWebKey {
             kid: None,
             n: None,
             e: None,
-            k: Some(Base64UrlEncodedBytes::new(key)),
+            k: Some(Zeroizing::new(Base64UrlEncodedBytes::new(key))),
             crv: None,
             x: None,
             y: None,
@@ -393,8 +394,10 @@ impl JsonWebKey for CoreJsonWebKey {
 /// them.
 #[derive(Clone)]
 pub struct CoreHmacKey {
-    secret: Vec<u8>,
+    secret: Zeroizing<Vec<u8>>,
 }
+// The inner `Zeroizing` implements the actual zeroization.
+impl ZeroizeOnDrop for CoreHmacKey {}
 impl CoreHmacKey {
     /// Instantiate a new key from the specified secret bytes.
     pub fn new<T>(secret: T) -> Self
@@ -402,7 +405,7 @@ impl CoreHmacKey {
         T: Into<Vec<u8>>,
     {
         Self {
-            secret: secret.into(),
+            secret: Zeroizing::new(secret.into()),
         }
     }
 }
@@ -446,7 +449,7 @@ impl PrivateSigningKey for CoreHmacKey {
     }
 
     fn as_verification_key(&self) -> CoreJsonWebKey {
-        CoreJsonWebKey::new_symmetric(self.secret.clone())
+        CoreJsonWebKey::new_symmetric(self.secret.to_vec())
     }
 }
 
@@ -480,6 +483,8 @@ pub struct CoreEdDsaPrivateSigningKey {
     kid: Option<JsonWebKeyId>,
     key_pair: EdDsaSigningKey,
 }
+// The inner `ed25519_dalek::SigningKey` implements the actual zeroization.
+impl ZeroizeOnDrop for CoreEdDsaPrivateSigningKey {}
 impl CoreEdDsaPrivateSigningKey {
     /// Converts an EdDSA private key (in PEM format) to a JWK representing its public key.
     pub fn from_ed25519_pem(pem: &str, kid: Option<JsonWebKeyId>) -> Result<Self, String> {
@@ -543,6 +548,8 @@ pub struct CoreRsaPrivateSigningKey {
     rng: Box<dyn RngClone + Send + Sync>,
     kid: Option<JsonWebKeyId>,
 }
+// The inner `rsa::PrivateKey` implements the actual zeroization.
+impl ZeroizeOnDrop for CoreRsaPrivateSigningKey {}
 impl CoreRsaPrivateSigningKey {
     /// Converts an RSA private key (in PEM format) to a JWK representing its public key.
     pub fn from_pem(pem: &str, kid: Option<JsonWebKeyId>) -> Result<Self, String> {

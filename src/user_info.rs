@@ -18,9 +18,11 @@ use chrono::{DateTime, Utc};
 use http::header::{HeaderValue, ACCEPT, CONTENT_TYPE};
 use http::method::Method;
 use http::status::StatusCode;
+use serde::de::IntoDeserializer;
 use serde::{Deserialize, Serialize};
 use serde_with::skip_serializing_none;
 use thiserror::Error;
+use zeroize::Zeroizing;
 
 use std::future::Future;
 use std::str;
@@ -197,10 +199,12 @@ where
         GC: GenderClaim,
         RE: std::error::Error + 'static,
     {
+        let http_response = http_response.map(Zeroizing::new);
+
         if http_response.status() != StatusCode::OK {
             return Err(UserInfoError::Response(
                 http_response.status(),
-                http_response.body().to_owned(),
+                http_response.body().to_vec(),
                 "unexpected HTTP status code".to_string(),
             ));
         }
@@ -225,20 +229,20 @@ where
                 )
             }
             ref content_type if content_type_has_essence(content_type, MIME_TYPE_JWT) => {
-                let jwt_str = String::from_utf8(http_response.body().to_owned()).map_err(|_| {
+                let jwt_str = std::str::from_utf8(http_response.body()).map_err(|_| {
                     UserInfoError::Other("response body has invalid UTF-8 encoding".to_string())
                 })?;
-                serde_path_to_error::deserialize::<
-                    _,
-                    UserInfoJsonWebToken<AC, GC, JE, K::SigningAlgorithm>,
-                >(serde_json::Value::String(jwt_str))
+                serde_path_to_error::deserialize(
+                    IntoDeserializer::<serde_json::Error>::into_deserializer(jwt_str),
+                )
+                .map(UserInfoJsonWebToken::<AC, GC, JE, K::SigningAlgorithm>)
                 .map_err(UserInfoError::Parse)?
                 .claims(&self.signed_response_verifier)
                 .map_err(UserInfoError::ClaimsVerification)
             }
             ref content_type => Err(UserInfoError::Response(
                 http_response.status(),
-                http_response.body().to_owned(),
+                http_response.body().to_vec(),
                 format!("unexpected response Content-Type: `{content_type:?}`"),
             )),
         }

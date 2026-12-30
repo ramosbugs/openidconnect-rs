@@ -1125,6 +1125,7 @@ dependencies = [
  "subtle",
  "thiserror",
  "url",
+ "zeroize",
 ]
 
 [[package]]

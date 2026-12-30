@@ -662,7 +662,7 @@ fn test_jwt_verified_claims() {
             kid: Some(kid.clone()),
             n: None,
             e: None,
-            k: Some(Base64UrlEncodedBytes::new(vec![1, 2, 3, 4])),
+            k: Some(Base64UrlEncodedBytes::new(vec![1, 2, 3, 4]).into()),
             crv: None,
             x: None,
             y: None,

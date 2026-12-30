@@ -9,6 +9,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use url::Url;
+use zeroize::Zeroizing;
 
 use std::fmt::Debug;
 use std::hash::Hash;
@@ -350,8 +351,11 @@ new_secret_type![
         ///
         /// * `num_bytes` - Number of random bytes to generate, prior to base64-encoding.
         pub fn new_random_len(num_bytes: u32) -> Self {
-            let random_bytes: Vec<u8> = (0..num_bytes).map(|_| rng().random::<u8>()).collect();
-            Nonce::new(BASE64_URL_SAFE_NO_PAD.encode(random_bytes))
+            // Fill a preallocated buffer since growing it would leave behind copies that aren't
+            // zeroized.
+            let mut random_bytes = Zeroizing::new(vec![0; num_bytes as usize]);
+            rng().fill(random_bytes.as_mut_slice());
+            Nonce::new(BASE64_URL_SAFE_NO_PAD.encode(&random_bytes))
         }
     }
 ];

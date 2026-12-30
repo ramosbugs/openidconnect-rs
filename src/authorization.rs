@@ -225,12 +225,11 @@ where
                     .join(" "),
             ),
         };
-        let (mut inner, nonce) = (
-            self.inner
-                .set_response_type(&response_type)
-                .add_extra_param("nonce", self.nonce.secret().clone()),
-            self.nonce,
-        );
+        let nonce = self.nonce;
+        let mut inner = self
+            .inner
+            .set_response_type(&response_type)
+            .add_extra_param("nonce", nonce.secret());
         if !self.acr_values.is_empty() {
             inner = inner.add_extra_param("acr_values", join_vec(&self.acr_values));
         }

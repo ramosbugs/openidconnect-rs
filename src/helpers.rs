@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize, Serializer};
 use serde_json::from_value;
 use serde_value::ValueDeserializer;
 use serde_with::{DeserializeAs, SerializeAs};
+use zeroize::Zeroize;
 
 use std::cmp::PartialEq;
 use std::fmt::{Debug, Display, Formatter, Result as FormatterResult};
@@ -484,6 +485,12 @@ new_type![
         Vec<u8>
     )
 ];
+// Allows secret keys to be wrapped in `Zeroizing`.
+impl Zeroize for Base64UrlEncodedBytes {
+    fn zeroize(&mut self) {
+        self.0.zeroize();
+    }
+}
 
 mod serde_base64url_byte_array {
     use crate::core::base64_url_safe_no_pad;
@@ -493,19 +500,22 @@ mod serde_base64url_byte_array {
     use serde::de::Error;
     use serde::{Deserialize, Deserializer, Serializer};
     use serde_json::{from_value, Value};
+    use zeroize::Zeroizing;
 
     pub fn deserialize<'de, D>(deserializer: D) -> Result<Vec<u8>, D::Error>
     where
         D: Deserializer<'de>,
     {
         let value: Value = Deserialize::deserialize(deserializer)?;
-        let base64_encoded: String = from_value(value).map_err(D::Error::custom)?;
+        // This may be a secret (e.g., a symmetric key).
+        let base64_encoded: Zeroizing<String> = from_value(value).map_err(D::Error::custom)?;
 
         base64_url_safe_no_pad()
-            .decode(&base64_encoded)
+            .decode(base64_encoded.as_bytes())
             .map_err(|err| {
                 D::Error::custom(format!(
-                    "invalid base64url encoding `{base64_encoded}`: {err:?}"
+                    "invalid base64url encoding `{}`: {err:?}",
+                    *base64_encoded
                 ))
             })
     }
@@ -514,7 +524,7 @@ mod serde_base64url_byte_array {
     where
         S: Serializer,
     {
-        let base64_encoded = BASE64_URL_SAFE_NO_PAD.encode(v);
+        let base64_encoded = Zeroizing::new(BASE64_URL_SAFE_NO_PAD.encode(v));
         serializer.serialize_str(&base64_encoded)
     }
 }

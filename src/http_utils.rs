@@ -1,6 +1,7 @@
 use crate::AccessToken;
 
 use http::header::{HeaderMap, HeaderName, HeaderValue, AUTHORIZATION, CONTENT_TYPE};
+use zeroize::Zeroizing;
 
 pub const MIME_TYPE_JSON: &str = "application/json";
 pub const MIME_TYPE_JWKS: &str = "application/jwk-set+json";
@@ -41,10 +42,18 @@ pub fn check_content_type(headers: &HeaderMap, expected_content_type: &str) -> R
 }
 
 pub fn auth_bearer(access_token: &AccessToken) -> (HeaderName, HeaderValue) {
+    // Allocate sufficient capacity upfront since growing the buffer would leave behind copies of
+    // the secret that aren't zeroized.
+    let mut header_value = Zeroizing::new(String::with_capacity(
+        BEARER.len() + " ".len() + access_token.secret().len(),
+    ));
+    header_value.push_str(BEARER);
+    header_value.push(' ');
+    header_value.push_str(access_token.secret());
+
     (
         AUTHORIZATION,
-        HeaderValue::from_str(&format!("{} {}", BEARER, access_token.secret()))
-            .expect("invalid access token"),
+        HeaderValue::from_str(&header_value).expect("invalid access token"),
     )
 }
 

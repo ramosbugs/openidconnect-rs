@@ -1,4 +1,6 @@
-use crate::{IssuerUrl, Nonce};
+use crate::{IssuerUrl, LoginHint, LogoutHint, Nonce, RegistrationAccessToken};
+
+use zeroize::ZeroizeOnDrop;
 
 #[test]
 fn test_issuer_url_append() {
@@ -70,6 +72,16 @@ fn test_string_bool_parse() {
     test_case("\"true\"", true);
     test_case("\"false\"", false);
     assert!(serde_json::from_str::<Boolean>("\"maybe\"").is_err());
+}
+
+#[test]
+fn test_secrets_zeroize_on_drop() {
+    fn assert_zeroize_on_drop<T: ZeroizeOnDrop>() {}
+
+    assert_zeroize_on_drop::<LoginHint>();
+    assert_zeroize_on_drop::<LogoutHint>();
+    assert_zeroize_on_drop::<Nonce>();
+    assert_zeroize_on_drop::<RegistrationAccessToken>();
 }
 
 #[test]

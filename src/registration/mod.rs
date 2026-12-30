@@ -23,6 +23,7 @@ use serde::ser::SerializeMap;
 use serde::{Deserialize, Serialize, Serializer};
 use serde_with::{serde_as, skip_serializing_none};
 use thiserror::Error;
+use zeroize::Zeroizing;
 
 use std::fmt::{Debug, Formatter, Result as FormatterResult};
 use std::future::Future;
@@ -617,6 +618,9 @@ where
     where
         RE: std::error::Error + 'static,
     {
+        // The response may include a client secret and registration access token.
+        let http_response = http_response.map(Zeroizing::new);
+
         // TODO: check for WWW-Authenticate response header if bearer auth was used (see
         //   https://tools.ietf.org/html/rfc6750#section-3)
         // TODO: other necessary response validation? check spec
@@ -629,7 +633,7 @@ where
         {
             return Err(ClientRegistrationError::Response(
                 http_response.status(),
-                http_response.body().to_owned(),
+                http_response.body().to_vec(),
                 "unexpected HTTP status code".to_string(),
             ));
         }
@@ -637,27 +641,26 @@ where
         check_content_type(http_response.headers(), MIME_TYPE_JSON).map_err(|err_msg| {
             ClientRegistrationError::Response(
                 http_response.status(),
-                http_response.body().to_owned(),
+                http_response.body().to_vec(),
                 err_msg,
             )
         })?;
 
-        let response_body =
-            String::from_utf8(http_response.body().to_owned()).map_err(|parse_error| {
-                ClientRegistrationError::Other(format!(
-                    "couldn't parse response as UTF-8: {parse_error}"
-                ))
-            })?;
+        let response_body = std::str::from_utf8(http_response.body()).map_err(|parse_error| {
+            ClientRegistrationError::Other(format!(
+                "couldn't parse response as UTF-8: {parse_error}"
+            ))
+        })?;
 
         if http_response.status() == StatusCode::BAD_REQUEST {
             let response_error: StandardErrorResponse<ET> = serde_path_to_error::deserialize(
-                &mut serde_json::Deserializer::from_str(&response_body),
+                &mut serde_json::Deserializer::from_str(response_body),
             )
             .map_err(ClientRegistrationError::Parse)?;
             return Err(ClientRegistrationError::ServerResponse(response_error));
         }
 
-        serde_path_to_error::deserialize(&mut serde_json::Deserializer::from_str(&response_body))
+        serde_path_to_error::deserialize(&mut serde_json::Deserializer::from_str(response_body))
             .map_err(ClientRegistrationError::Parse)
     }
 

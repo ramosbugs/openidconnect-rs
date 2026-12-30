@@ -15,6 +15,7 @@ use std::convert::Infallible;
 use base64::prelude::BASE64_STANDARD;
 use base64::Engine;
 use rand::{TryCryptoRng, TryRng};
+use zeroize::ZeroizeOnDrop;
 
 #[test]
 fn test_core_jwk_deserialization_rsa() {
@@ -136,9 +137,12 @@ fn test_core_jwk_deserialization_symmetric() {
     );
     assert_eq!(
         key.k,
-        Some(Base64UrlEncodedBytes::new(vec![
-            25, 172, 32, 130, 225, 114, 26, 181, 138, 106, 254, 192, 95, 133, 74, 82,
-        ]))
+        Some(
+            Base64UrlEncodedBytes::new(vec![
+                25, 172, 32, 130, 225, 114, 26, 181, 138, 106, 254, 192, 95, 133, 74, 82,
+            ])
+            .into()
+        )
     );
 }
 
@@ -1163,4 +1167,24 @@ fn test_hash_bytes_rsa() {
         "2Kyc+bZQPseH8P3KAdKLu6D7stgxaNFXa/ckQX19RqZu9L65J0RmDlkULYCRExxRO77JW052i6r/+PK4rboICw==",
         BASE64_STANDARD.encode(hash)
     );
+}
+
+#[test]
+fn test_private_keys_zeroize_on_drop() {
+    fn assert_zeroize_on_drop<T: ZeroizeOnDrop>() {}
+
+    assert_zeroize_on_drop::<CoreEdDsaPrivateSigningKey>();
+    assert_zeroize_on_drop::<CoreHmacKey>();
+    assert_zeroize_on_drop::<CoreRsaPrivateSigningKey>();
+
+    // The types above rely on their inner key types to implement zeroization.
+    assert_zeroize_on_drop::<ed25519_dalek::SigningKey>();
+    assert_zeroize_on_drop::<rsa::PrivateKey>();
+}
+
+#[test]
+fn test_symmetric_key_debug_redaction() {
+    let key = CoreJsonWebKey::new_symmetric(vec![201, 202, 203]);
+    let debug = format!("{key:?}");
+    assert!(!debug.contains("201"), "{debug}");
 }

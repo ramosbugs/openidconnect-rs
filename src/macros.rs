@@ -233,13 +233,13 @@ macro_rules! new_secret_type {
             #[$attr]
         )*
         #[cfg_attr(feature = "timing-resistant-secret-traits", derive(Eq))]
-        pub struct $name($type);
+        pub struct $name(zeroize::Zeroizing<$type>);
         impl $name {
             $($item)*
 
             #[doc = $new_doc]
             pub fn new(s: $type) -> Self {
-                $name(s)
+                $name(zeroize::Zeroizing::new(s))
             }
 
             #[doc = $secret_doc]
@@ -254,8 +254,14 @@ macro_rules! new_secret_type {
             /// # Security Warning
             ///
             /// Leaking this value may compromise the security of the OAuth2 flow.
-            pub fn into_secret(self) -> $type { self.0 }
+            ///
+            /// Unlike this type, the returned value is **not** zeroized when dropped. Callers are
+            /// responsible for clearing it from memory (e.g., by wrapping it in
+            /// [`zeroize::Zeroizing`](https://docs.rs/zeroize/1/zeroize/struct.Zeroizing.html)).
+            pub fn into_secret(mut self) -> $type { std::mem::take(&mut *self.0) }
         }
+        // The inner `Zeroizing` implements the actual zeroization.
+        impl zeroize::ZeroizeOnDrop for $name {}
         impl Debug for $name {
             fn fmt(&self, f: &mut std::fmt::Formatter) -> Result<(), std::fmt::Error> {
                 write!(f, concat!(stringify!($name), "([redacted])"))
@@ -265,15 +271,15 @@ macro_rules! new_secret_type {
         #[cfg(any(test, feature = "timing-resistant-secret-traits"))]
         impl PartialEq for $name {
             fn eq(&self, other: &Self) -> bool {
-                <sha2::Sha256 as sha2::Digest>::digest(&self.0)
-                  == <sha2::Sha256 as sha2::Digest>::digest(&other.0)
+                <sha2::Sha256 as sha2::Digest>::digest(self.secret())
+                  == <sha2::Sha256 as sha2::Digest>::digest(other.secret())
             }
         }
 
         #[cfg(feature = "timing-resistant-secret-traits")]
         impl std::hash::Hash for $name {
             fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-                <sha2::Sha256 as sha2::Digest>::digest(&self.0).hash(state)
+                <sha2::Sha256 as sha2::Digest>::digest(self.secret()).hash(state)
             }
         }
 

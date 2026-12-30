@@ -119,6 +119,20 @@
 //! not auto-derived for this crate's secret types, and the lack of [`PartialEq`] is intended to
 //! prompt users to think more carefully about these comparisons.
 //!
+//! # Zeroizing secrets in memory
+//!
+//! This crate's secret types (e.g., [`ClientSecret`], [`AccessToken`], [`Nonce`], and
+//! [`RegistrationAccessToken`]) and private keys (e.g., [`core::CoreHmacKey`] and
+//! [`core::CoreRsaPrivateSigningKey`]) use the [`zeroize`](https://docs.rs/zeroize/1) crate to
+//! clear their contents from memory when dropped. The temporary buffers that this crate uses to
+//! generate secrets, construct HTTP authentication headers, and parse HTTP response bodies that may
+//! contain secrets are also zeroized.
+//!
+//! Zeroization is a best-effort defense-in-depth that does **not** cover every copy of a secret. In
+//! particular, it does not cover HTTP requests or responses (managed by the `http` crate and each
+//! HTTP client implementation), authorization and logout URLs, errors containing raw server
+//! responses, ID tokens and user claims, or copies made by the application.
+//!
 //! # OpenID Connect Relying Party (Client) Interface
 //!
 //! The [`Client`] struct provides the OpenID Connect Relying Party interface. The most common

@@ -37,6 +37,10 @@ pub trait JsonWebKey: Clone + Debug + DeserializeOwned + Serialize + 'static {
     fn signing_alg(&self) -> JsonWebKeyAlgorithm<&Self::SigningAlgorithm>;
 
     /// Initializes a new symmetric key or shared signing secret from the specified raw bytes.
+    ///
+    /// Implementations are responsible for clearing the key from memory when dropped (e.g., by
+    /// wrapping it in
+    /// [`zeroize::Zeroizing`](https://docs.rs/zeroize/1/zeroize/struct.Zeroizing.html)).
     fn new_symmetric(key: Vec<u8>) -> Self;
 
     /// Verifies the given `signature` using the given signature algorithm (`signature_alg`) over
