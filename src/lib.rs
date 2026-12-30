@@ -39,7 +39,9 @@
 //! [SSRF](https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html)
 //! vulnerabilities, be sure to configure the HTTP client **not to follow redirects**. For example,
 //! use [`redirect::Policy::none`](reqwest::redirect::Policy::none) when using
-//! [`reqwest`], or [`redirects(0)`](ureq::AgentBuilder::redirects) when using [`ureq`].
+//! [`reqwest`], or
+//! [`max_redirects(0)`](https://docs.rs/ureq/latest/ureq/config/struct.ConfigBuilder.html#method.max_redirects)
+//! when using [`ureq`](https://docs.rs/ureq/latest).
 //!
 //! ## HTTP Clients
 //!
@@ -62,13 +64,11 @@
 //!    [`oauth2-reqwest`](https://docs.rs/oauth2-reqwest/latest) crate. Please refer to that
 //!    crate's documentation for usage instructions.
 //!
-//!  * **[`ureq`]**
+//!  * **[`ureq`](https://docs.rs/ureq/latest)**
 //!
-//!    The `ureq` HTTP client is a simple HTTP client with minimal dependencies. It only supports
-//!    the synchronous HTTP client mode and can be enabled in `Cargo.toml` via the `ureq` feature
-//!    flag.
-//!
-//!    Synchronous client: [`ureq::Agent`]
+//!    Support for `ureq` (synchronous only), a simple HTTP client with minimal dependencies, is
+//!    provided by the [`oauth2-ureq`](https://docs.rs/oauth2-ureq/latest) crate. Please refer to
+//!    that crate's documentation for usage instructions.
 //!
 //!  * **Custom**
 //!
@@ -681,9 +681,6 @@ pub use oauth2::url;
 
 #[cfg(any(feature = "reqwest", feature = "reqwest-blocking"))]
 pub use oauth2::reqwest;
-
-#[cfg(feature = "ureq")]
-pub use oauth2::ureq;
 
 pub use crate::authorization::{AuthenticationFlow, AuthorizationRequest};
 pub use crate::claims::{

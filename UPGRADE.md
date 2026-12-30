@@ -2,6 +2,37 @@
 
 ## Upgrading from 4.x to 5.x
 
+### Use the `oauth2-ureq` crate for the `ureq` HTTP client
+
+The `ureq` feature flag, the `openidconnect::ureq` re-export, and the `SyncHttpClient`
+implementation for `ureq::Agent` have been removed. The `ureq` client is now provided by the
+separate [`oauth2-ureq`](https://docs.rs/oauth2-ureq/latest) crate, which supports `ureq` 3.x
+(upgraded from 2.x).
+
+To continue using `ureq`:
+1. Remove the `ureq` feature flag from your `openidconnect` dependency, and add `oauth2-ureq` and
+   `ureq` to your `Cargo.toml`:
+   ```toml
+   openidconnect = "5.0.0-alpha.1"
+   oauth2-ureq = "0.1.0-alpha.1"
+   # Select a TLS backend via ureq's own feature flags. The default features include rustls.
+   ureq = "3"
+   ```
+2. Replace `openidconnect::ureq` with `ureq`, and wrap the agent in `UreqClient`. Note that `ureq`
+   3.x replaces `AgentBuilder::redirects` with `max_redirects`:
+   ```rust
+   let ureq_agent = ureq::Agent::config_builder()
+       // Following redirects opens the client up to SSRF vulnerabilities.
+       .max_redirects(0)
+       .build()
+       .new_agent();
+   let http_client = oauth2_ureq::UreqClient::from(ureq_agent);
+   ```
+
+Error responses from the server are now returned as the corresponding error variant for each request
+(e.g., `RequestTokenError::ServerResponse` or `UserInfoError::Response`). Previously, the `ureq`
+client returned all 4xx and 5xx responses as `Request` errors, without parsing the response body.
+
 ### Replace the `curl` HTTP client
 
 Support for the `curl` HTTP client has been removed, including the `curl` feature flag,
