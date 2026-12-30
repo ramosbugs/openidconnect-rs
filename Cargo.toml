@@ -1,3 +1,6 @@
+[workspace]
+members = ["wasm-test"]
+
 [package]
 name = "openidconnect"
 version = "5.0.0-alpha.1"
@@ -50,10 +53,6 @@ serde-value = "0.7"
 url = { version = "2.4", features = ["serde"] }
 subtle = "2.4"
 ed25519-dalek = { version = "3", features = ["pem"] }
-
-# For backward compatibility with earlier 4.x releases, enables the `wasm_js` feature on WASM
-# targets.
-getrandom = { version = "0.4", features = ["wasm_js"] }
 
 [dev-dependencies]
 color-backtrace = { version = "0.5" }

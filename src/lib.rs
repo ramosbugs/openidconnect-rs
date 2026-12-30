@@ -83,6 +83,27 @@
 //!      F: Future<Output = Result<HttpResponse, E>>,
 //!    ```
 //!
+//! # WebAssembly support
+//!
+//! This crate uses [`rand`](https://docs.rs/rand/0.10) to generate secrets, which in turn uses
+//! [`getrandom`](https://docs.rs/getrandom/0.4). Following the
+//! [recommendation](https://docs.rs/getrandom/0.4/getrandom/#webassembly-support) in `getrandom`'s
+//! documentation, this crate does not enable `getrandom`'s `wasm_js` feature. Instead,
+//! applications that target `wasm32-unknown-unknown` and run in a web browser or other JavaScript
+//! environment should add a direct dependency on `getrandom` to `Cargo.toml`:
+//! ```toml
+//! [target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
+//! getrandom = { version = "0.4", features = ["wasm_js"] }
+//! ```
+//!
+//! The `getrandom` version must match the one used by this crate's `rand` dependency. Otherwise,
+//! the feature is enabled for a different copy of `getrandom` and has no effect.
+//!
+//! Without this, `getrandom` will fail to compile for `wasm32-unknown-unknown` JavaScript targets.
+//!
+//! Note that applications can also provide a
+//! [custom backend](https://docs.rs/getrandom/0.4/getrandom/#custom-backend).
+//!
 //! # Comparing secrets securely
 //!
 //! OpenID Connect flows require comparing secrets received from providers. To do so securely

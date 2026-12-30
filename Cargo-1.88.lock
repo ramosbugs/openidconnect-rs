@@ -1102,7 +1102,6 @@ dependencies = [
  "dyn-clone",
  "ed25519-dalek",
  "env_logger",
- "getrandom 0.4.3",
  "hmac",
  "http",
  "itertools",
@@ -2219,6 +2218,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "23f0c9c52aa7cd7d77769a4cfe2a9adb1b331f489a41d912ce14513d5ab995c6"
 dependencies = [
  "unicode-ident",
+]
+
+[[package]]
+name = "wasm-test"
+version = "0.0.0"
+dependencies = [
+ "getrandom 0.4.3",
+ "openidconnect",
 ]
 
 [[package]]

@@ -100,6 +100,21 @@ returned as `253402207200` (9999-12-30T22:00:00Z).
 The types defined by `openidconnect` itself, such as `IdTokenClaims` and `IdTokenVerifier`, continue
 to use `chrono`.
 
+### Enable `getrandom`'s `wasm_js` feature for `wasm32-unknown-unknown` targets
+
+Previously, this crate enabled the `wasm_js` feature of `getrandom`. Following the
+[recommendation](https://docs.rs/getrandom/0.4/getrandom/#webassembly-support) in `getrandom`'s
+documentation, `openidconnect` no longer does so. Instead, applications that target
+`wasm32-unknown-unknown` and run in a web browser or other JavaScript environment should add a
+direct dependency on `getrandom` to `Cargo.toml`:
+```toml
+[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
+getrandom = { version = "0.4", features = ["wasm_js"] }
+```
+
+Without this, `getrandom` will fail to compile for `wasm32-unknown-unknown` JavaScript targets. No
+changes are needed for other targets.
+
 ### Update uses of the device authorization flow
 
 `DeviceAccessTokenRequest::request()` and `request_async()` now stop polling once `expires_in` has
