@@ -1,6 +1,6 @@
 [package]
 name = "openidconnect"
-version = "4.1.1"
+version = "5.0.0-alpha.1"
 authors = ["David A. Ramos <ramos@cs.stanford.edu>"]
 description = "OpenID Connect library"
 keywords = ["openid", "oidc", "oauth2", "authentication", "auth"]
