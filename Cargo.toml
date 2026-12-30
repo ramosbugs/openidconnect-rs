@@ -51,7 +51,6 @@ serde_plain = "1.0"
 serde_with = "3"
 serde-value = "0.7"
 url = { version = "2.4", features = ["serde"] }
-subtle = "2.4"
 ed25519-dalek = { version = "3", features = ["pem", "zeroize"] }
 zeroize = { version = "1.8", features = ["serde"] }
 

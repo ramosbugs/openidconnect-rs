@@ -1122,7 +1122,6 @@ dependencies = [
  "serde_plain",
  "serde_with",
  "sha2",
- "subtle",
  "thiserror",
  "url",
  "zeroize",
