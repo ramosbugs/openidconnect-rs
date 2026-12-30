@@ -82,38 +82,68 @@ Support for the `curl` HTTP client has been removed, including the `curl` featur
 include `oauth2_reqwest::ReqwestBlockingClient` and `oauth2_ureq::UreqClient` (see above). To
 continue using `curl`, implement the `SyncHttpClient` trait for a custom client.
 
-### Use `jiff` instead of `chrono` for types re-exported from `oauth2`
+### Replace `chrono` with `jiff`
 
-The `oauth2` crate has replaced `chrono` with [`jiff`](https://docs.rs/jiff/1) 1.x. The following
-items re-exported by `openidconnect` now use `jiff::Timestamp` instead of `chrono::DateTime<Utc>`:
+The `chrono` dependency has been replaced with [`jiff`](https://docs.rs/jiff/1) 1.x, both in this
+crate and in `oauth2`. The following now use `jiff::Timestamp` instead of `chrono::DateTime<Utc>`:
+* `IdTokenClaims::new()`, along with the `expiration()`, `issue_time()`, and `auth_time()` methods
+  and corresponding setters.
+* The `updated_at()` and `set_updated_at()` methods of `IdTokenClaims`, `StandardClaims`, and
+  `UserInfoClaims`.
+* The `client_id_issued_at()` and `client_secret_expires_at()` methods of
+  `ClientRegistrationResponse` and corresponding setters.
+* The functions passed to `IdTokenVerifier::set_time_fn()`, `set_auth_time_verifier_fn()`, and
+  `set_issue_time_verifier_fn()`.
 * The `exp()`, `iat()`, and `nbf()` methods of the `TokenIntrospectionResponse` trait, including
   any custom implementations of this trait.
 * `StandardTokenIntrospectionResponse::set_exp()`, `set_iat()`, and `set_nbf()`.
-* The time function passed to `DeviceAccessTokenRequest::set_time_fn()`. For example, replace
-  `chrono::Utc::now` with `jiff::Timestamp::now`.
+* The time function passed to `DeviceAccessTokenRequest::set_time_fn()`.
 
-`jiff::Timestamp` supports a smaller range than `chrono::DateTime<Utc>`. Introspection response
-timestamps outside this range are clamped to the nearest supported value. In particular,
+For example, replace `chrono::Utc::now()` with `jiff::Timestamp::now()`, and
+`chrono::Duration::seconds(300)` with `jiff::SignedDuration::from_secs(300)`.
+
+`jiff::Timestamp` supports a smaller range than `chrono::DateTime<Utc>`. Timestamps received from
+the provider that are outside this range are clamped to the nearest supported value. In particular,
 `253402300799` (9999-12-31T23:59:59Z), which may be used to indicate that a token never expires, is
-returned as `253402207200` (9999-12-30T22:00:00Z).
+clamped to 9999-12-30T22:00:00Z.
 
-The types defined by `openidconnect` itself, such as `IdTokenClaims` and `IdTokenVerifier`, continue
-to use `chrono`.
+### Enable JavaScript support for `wasm32-unknown-unknown` targets
 
-### Enable `getrandom`'s `wasm_js` feature for `wasm32-unknown-unknown` targets
+Two changes are needed for applications that target `wasm32-unknown-unknown` and run in a web
+browser or other JavaScript environment. No changes are needed for other targets.
+
+#### Enable `getrandom`'s `wasm_js` feature
 
 Previously, this crate enabled the `wasm_js` feature of `getrandom`. Following the
 [recommendation](https://docs.rs/getrandom/0.4/getrandom/#webassembly-support) in `getrandom`'s
-documentation, `openidconnect` no longer does so. Instead, applications that target
-`wasm32-unknown-unknown` and run in a web browser or other JavaScript environment should add a
+documentation, `openidconnect` no longer does so. Instead, JavaScript WASM applications should add a
 direct dependency on `getrandom` to `Cargo.toml`:
 ```toml
 [target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
 getrandom = { version = "0.4", features = ["wasm_js"] }
 ```
 
-Without this, `getrandom` will fail to compile for `wasm32-unknown-unknown` JavaScript targets. No
-changes are needed for other targets.
+Without this, `getrandom` will fail to compile for `wasm32-unknown-unknown` JavaScript targets.
+
+#### Enable `jiff`'s `js` feature
+
+Following the
+[recommendation](https://docs.rs/jiff/1/jiff/_documentation/platform/#the-js-crate-feature)
+in `jiff`'s documentation, `openidconnect` does not enable that crate's `js` feature. Instead,
+applications should add a direct dependency on `jiff` to `Cargo.toml`:
+```toml
+[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
+jiff = { version = "1", default-features = false, features = ["js"] }
+```
+
+Unlike `getrandom`, omitting this feature does **not** cause a compiler error. Instead, using `jiff`
+to determine the current time will panic at runtime. This affects:
+* ID token verification (e.g., `IdToken::claims()`), unless a custom time function is provided via
+  `IdTokenVerifier::set_time_fn()`.
+* Applications that call `jiff::Timestamp::now()`, such as to check whether a token has expired
+  using `TokenIntrospectionResponse::exp()`.
+* The device authorization flow, unless custom time functions are provided via both
+  `DeviceAuthorizationRequest::set_time_fn()` and `DeviceAccessTokenRequest::set_time_fn()`.
 
 ### Update uses of the device authorization flow
 

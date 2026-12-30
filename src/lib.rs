@@ -104,6 +104,24 @@
 //! Note that applications can also provide a
 //! [custom backend](https://docs.rs/getrandom/0.4/getrandom/#custom-backend).
 //!
+//! This crate also uses [`jiff`](https://docs.rs/jiff/1) to represent timestamps. Following the
+//! [recommendation](https://docs.rs/jiff/1/jiff/_documentation/platform/#the-js-crate-feature)
+//! in `jiff`'s documentation, this crate does not enable `jiff`'s `js` feature. Instead,
+//! applications that run in a JavaScript environment should also add a direct dependency on `jiff`:
+//! ```toml
+//! [target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
+//! jiff = { version = "1", default-features = false, features = ["js"] }
+//! ```
+//!
+//! Without this, the crate will still compile for `wasm32-unknown-unknown`, but using `jiff` to
+//! determine the current time will **panic at runtime**. This affects:
+//!  * ID token verification (e.g., [`IdToken::claims`]), unless a custom time function is provided
+//!    via [`IdTokenVerifier::set_time_fn`].
+//!  * Applications that call [`jiff::Timestamp::now`], such as to check whether a token has expired
+//!    using [`TokenIntrospectionResponse::exp`].
+//!  * The device authorization flow, unless custom time functions are provided via both
+//!    [`DeviceAuthorizationRequest::set_time_fn`] and [`DeviceAccessTokenRequest::set_time_fn`].
+//!
 //! # Comparing secrets securely
 //!
 //! OpenID Connect flows require comparing secrets received from providers. To do so securely
@@ -432,7 +450,7 @@
 //! ### Example
 //!
 //! ```rust,no_run
-//! use chrono::{Duration, Utc};
+//! use jiff::{SignedDuration, Timestamp};
 //! use openidconnect::{
 //!     AccessToken,
 //!     Audience,
@@ -466,9 +484,9 @@
 //!         vec![Audience::new("client-id-123".to_string())],
 //!         // The ID token expiration is usually much shorter than that of the access or refresh
 //!         // tokens issued to clients.
-//!         Utc::now() + Duration::seconds(300),
+//!         Timestamp::now() + SignedDuration::from_secs(300),
 //!         // The issue time is usually the current time.
-//!         Utc::now(),
+//!         Timestamp::now(),
 //!         // Set the standard claims defined by the OpenID Connect Core spec.
 //!         StandardClaims::new(
 //!             // Stable subject identifiers are recommended in place of e-mail addresses or other

@@ -20,18 +20,13 @@ all-features = true
 maintenance = { status = "actively-developed" }
 
 [features]
-accept-rfc3339-timestamps = []
+accept-rfc3339-timestamps = ["dep:rfc3339-jiff"]
 accept-string-booleans = []
 timing-resistant-secret-traits = ["oauth2/timing-resistant-secret-traits"]
 
 [dependencies]
 base64 = "0.23"
-# Disable 'time' dependency since it triggers RUSTSEC-2020-0071 and we don't need it.
-chrono = { version = "0.4", default-features = false, features = [
-    "clock",
-    "std",
-    "wasmbind"
-] }
+jiff = { version = "1.0", default-features = false, features = ["std"] }
 thiserror = "2.0"
 http = "1.0"
 itertools = "0.16"
@@ -39,6 +34,7 @@ log = "0.4"
 oauth2 = "6.0.0-alpha.1"
 rand = "0.10.4"
 hmac = { version = "0.13.0", features = ["zeroize"] }
+rfc3339-jiff = { version = "0.2", optional = true }
 rsa = { version = "0.10.0", features = ["pkcs1v15"] }
 sha2 = { version = "0.11.3", features = ["oid", "zeroize"] } # Object ID needed for pkcs1v15 padding
 p256 = "0.14"

@@ -202,10 +202,8 @@ checksum = "8eaf5903dcbc0a39312feb77df2ff4c76387d591b9fc7b04a238dcf8bb62639a"
 dependencies = [
  "android-tzdata",
  "iana-time-zone",
- "js-sys",
  "num-traits",
  "serde",
- "wasm-bindgen",
  "windows-targets",
 ]
 
@@ -892,10 +890,12 @@ checksum = "9d5393684dfd5427b4d4082e58d89fcbf1d7ed781ccb099fa4abd2274a77c2ec"
 dependencies = [
  "jiff-core",
  "jiff-static",
+ "js-sys",
  "log",
  "portable-atomic",
  "portable-atomic-util",
  "serde_core",
+ "wasm-bindgen",
 ]
 
 [[package]]
@@ -1097,7 +1097,6 @@ version = "5.0.0-alpha.1"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
- "chrono",
  "color-backtrace",
  "dyn-clone",
  "ed25519-dalek",
@@ -1105,6 +1104,7 @@ dependencies = [
  "hmac",
  "http",
  "itertools",
+ "jiff",
  "log",
  "oauth2",
  "oauth2-reqwest",
@@ -1114,6 +1114,7 @@ dependencies = [
  "rand 0.10.4",
  "reqwest",
  "retry",
+ "rfc3339-jiff",
  "rsa",
  "serde",
  "serde-value",
@@ -1490,6 +1491,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ac95c60a949a63fd2822f4964939662d8f2c16c4fa0624fd954bc6e703b9a3f6"
 dependencies = [
  "rand 0.8.5",
+]
+
+[[package]]
+name = "rfc3339-jiff"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b9af93fa8c4f95050f57eb9e702daa02e8c63ad0cba124baeef5946633a4954e"
+dependencies = [
+ "jiff",
+ "serde_core",
 ]
 
 [[package]]
@@ -2225,6 +2236,7 @@ name = "wasm-test"
 version = "0.0.0"
 dependencies = [
  "getrandom 0.4.3",
+ "jiff",
  "openidconnect",
 ]
 
