@@ -539,8 +539,16 @@ where
 
 #[cfg(test)]
 mod tests {
-    use crate::core::CoreGenderClaim;
-    use crate::{AdditionalClaims, UserInfoClaims};
+    use crate::core::{
+        CoreClient, CoreGenderClaim, CoreJwsSigningAlgorithm, CoreRsaPrivateSigningKey,
+        CoreUserInfoClaims, CoreUserInfoJsonWebToken,
+    };
+    use crate::jwt::tests::TEST_RSA_PRIV_KEY;
+    use crate::{
+        AccessToken, AdditionalClaims, Audience, ClientId, EmptyAdditionalClaims, HttpRequest,
+        HttpResponse, IssuerUrl, JsonWebKeySet, PrivateSigningKey, StandardClaims,
+        SubjectIdentifier, UserInfoClaims, UserInfoError, UserInfoJsonWebToken, UserInfoUrl,
+    };
 
     use serde::{Deserialize, Serialize};
 
@@ -610,5 +618,64 @@ mod tests {
 
         assert_eq!(claims.additional_claims().0.len(), 1);
         assert_eq!(claims.additional_claims().0["tfa_method"], "u2f");
+    }
+
+    fn request_user_info(
+        content_type: &'static str,
+        body: String,
+    ) -> Result<CoreUserInfoClaims, UserInfoError<http::Error>> {
+        let signing_key = CoreRsaPrivateSigningKey::from_pem(TEST_RSA_PRIV_KEY, None).unwrap();
+        CoreClient::new(
+            ClientId::new("s6BhdRkqt3".to_string()),
+            IssuerUrl::new("https://server.example.com".to_string()).unwrap(),
+            JsonWebKeySet::new(vec![signing_key.as_verification_key()]),
+        )
+        .set_user_info_url(UserInfoUrl::new("https://server.example.com/user".to_string()).unwrap())
+        .user_info(AccessToken::new("top_secret".to_string()), None)
+        .request(
+            &|request: HttpRequest| -> Result<HttpResponse, http::Error> {
+                assert_eq!(request.headers()["authorization"], "Bearer top_secret");
+                http::Response::builder()
+                    .header("content-type", content_type)
+                    .body(body.clone().into_bytes())
+            },
+        )
+    }
+
+    #[test]
+    fn test_request_json() {
+        let claims =
+            request_user_info("application/json", "{\"sub\": \"24400320\"}".to_string()).unwrap();
+        assert_eq!(claims.subject().as_str(), "24400320");
+    }
+
+    #[test]
+    fn test_request_jwt() {
+        let claims = CoreUserInfoClaims::new(
+            StandardClaims::new(SubjectIdentifier::new("24400320".to_string())),
+            EmptyAdditionalClaims {},
+        )
+        .set_issuer(Some(
+            IssuerUrl::new("https://server.example.com".to_string()).unwrap(),
+        ))
+        .set_audiences(Some(vec![Audience::new("s6BhdRkqt3".to_string())]));
+        let jwt: CoreUserInfoJsonWebToken = UserInfoJsonWebToken::new(
+            claims,
+            &CoreRsaPrivateSigningKey::from_pem(TEST_RSA_PRIV_KEY, None).unwrap(),
+            CoreJwsSigningAlgorithm::RsaSsaPkcs1V15Sha256,
+        )
+        .unwrap();
+        let jwt_str = serde_plain::to_string(&jwt).unwrap();
+
+        let claims = request_user_info("application/jwt", jwt_str).unwrap();
+        assert_eq!(claims.subject().as_str(), "24400320");
+
+        match request_user_info("application/jwt", "invalid".to_string()) {
+            Err(UserInfoError::Parse(err)) => assert!(
+                err.to_string().contains("found 1 parts (expected 3)"),
+                "{err}"
+            ),
+            other => panic!("unexpected result: {other:?}"),
+        }
     }
 }

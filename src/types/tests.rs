@@ -1,4 +1,4 @@
-use crate::IssuerUrl;
+use crate::{IssuerUrl, Nonce};
 
 #[test]
 fn test_issuer_url_append() {
@@ -70,4 +70,31 @@ fn test_string_bool_parse() {
     test_case("\"true\"", true);
     test_case("\"false\"", false);
     assert!(serde_json::from_str::<Boolean>("\"maybe\"").is_err());
+}
+
+#[test]
+fn test_secret_serde() {
+    let nonce: Nonce = serde_json::from_str("\"top_secret\"").unwrap();
+    assert_eq!(nonce.secret(), "top_secret");
+    assert_eq!(serde_json::to_string(&nonce).unwrap(), "\"top_secret\"");
+}
+
+#[test]
+fn test_secret_conversion() {
+    let nonce = Nonce::new("top_secret".to_string());
+    assert_eq!(nonce.into_secret(), "top_secret");
+}
+
+#[test]
+fn test_secret_redaction() {
+    let nonce = Nonce::new("top_secret".to_string());
+    assert_eq!(format!("{nonce:?}"), "Nonce([redacted])");
+}
+
+#[test]
+fn test_nonce_new_random_len() {
+    // Base64 encodes each 3 bytes as 4 characters.
+    assert_eq!(Nonce::new_random_len(0).secret(), "");
+    assert_eq!(Nonce::new_random_len(48).secret().len(), 64);
+    assert_ne!(Nonce::new_random().secret(), Nonce::new_random().secret());
 }

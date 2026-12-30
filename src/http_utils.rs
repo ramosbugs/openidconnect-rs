@@ -47,3 +47,18 @@ pub fn auth_bearer(access_token: &AccessToken) -> (HeaderName, HeaderValue) {
             .expect("invalid access token"),
     )
 }
+
+#[cfg(test)]
+mod tests {
+    use super::auth_bearer;
+    use crate::AccessToken;
+
+    use http::header::AUTHORIZATION;
+
+    #[test]
+    fn test_auth_bearer() {
+        let (name, value) = auth_bearer(&AccessToken::new("top_secret".to_string()));
+        assert_eq!(name, AUTHORIZATION);
+        assert_eq!(value, "Bearer top_secret");
+    }
+}

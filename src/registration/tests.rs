@@ -1,15 +1,17 @@
 use crate::core::{
-    CoreApplicationType, CoreClientAuthMethod, CoreClientMetadata, CoreClientRegistrationResponse,
-    CoreGrantType, CoreJweContentEncryptionAlgorithm, CoreJweKeyManagementAlgorithm,
-    CoreJwsSigningAlgorithm, CoreResponseType, CoreSubjectIdentifierType,
+    CoreApplicationType, CoreClientAuthMethod, CoreClientMetadata, CoreClientRegistrationRequest,
+    CoreClientRegistrationResponse, CoreGrantType, CoreJweContentEncryptionAlgorithm,
+    CoreJweKeyManagementAlgorithm, CoreJwsSigningAlgorithm, CoreRegisterErrorResponseType,
+    CoreResponseType, CoreSubjectIdentifierType,
 };
 use crate::jwt::tests::TEST_RSA_PUB_KEY;
+use crate::registration::ClientRegistrationError;
 use crate::{
     AuthenticationContextClass, ClientConfigUrl, ClientContactEmail, ClientName, ClientUrl,
     JsonWebKeySet, JsonWebKeySetUrl, LanguageTag, LogoUrl, PolicyUrl, RequestUrl, ResponseTypes,
     SectorIdentifierUrl, ToSUrl,
 };
-use crate::{ClientId, RedirectUrl};
+use crate::{ClientId, HttpRequest, HttpResponse, RedirectUrl, RegistrationUrl};
 
 use chrono::{TimeZone, Utc};
 use itertools::sorted;
@@ -640,4 +642,66 @@ fn test_response_serialization() {
         registration_response.additional_response,
         deserialized.additional_response,
     );
+}
+
+#[test]
+fn test_register() {
+    fn register(
+        status: http::StatusCode,
+        body: &'static [u8],
+    ) -> Result<
+        CoreClientRegistrationResponse,
+        ClientRegistrationError<CoreRegisterErrorResponseType, http::Error>,
+    > {
+        CoreClientRegistrationRequest::new(
+            vec![RedirectUrl::new("https://example.com/redirect".to_string()).unwrap()],
+            Default::default(),
+        )
+        .register(
+            &RegistrationUrl::new("https://example.com/register".to_string()).unwrap(),
+            &|_: HttpRequest| -> Result<HttpResponse, http::Error> {
+                http::Response::builder().status(status).body(body.to_vec())
+            },
+        )
+    }
+
+    let response = register(
+        http::StatusCode::CREATED,
+        b"{
+            \"client_id\": \"abcdefgh\",
+            \"client_secret\": \"shhhh\",
+            \"registration_access_token\": \"use_me_to_update_registration\",
+            \"redirect_uris\": [\"https://example.com/redirect\"]
+        }",
+    )
+    .unwrap();
+    assert_eq!(response.client_secret().unwrap().secret(), "shhhh");
+    assert_eq!(
+        response.registration_access_token().unwrap().secret(),
+        "use_me_to_update_registration"
+    );
+
+    match register(
+        http::StatusCode::BAD_REQUEST,
+        b"{\"error\": \"invalid_redirect_uri\"}",
+    ) {
+        Err(ClientRegistrationError::ServerResponse(err)) => assert_eq!(
+            err.error(),
+            &CoreRegisterErrorResponseType::InvalidRedirectUri
+        ),
+        other => panic!("unexpected result: {other:?}"),
+    }
+
+    match register(http::StatusCode::CREATED, b"\xff") {
+        Err(ClientRegistrationError::Other(err)) => assert!(err.contains("UTF-8"), "{err}"),
+        other => panic!("unexpected result: {other:?}"),
+    }
+
+    match register(http::StatusCode::NOT_FOUND, b"not found") {
+        Err(ClientRegistrationError::Response(status, body, _)) => {
+            assert_eq!(status, http::StatusCode::NOT_FOUND);
+            assert_eq!(body, b"not found");
+        }
+        other => panic!("unexpected result: {other:?}"),
+    }
 }
