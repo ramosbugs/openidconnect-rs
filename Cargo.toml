@@ -30,7 +30,6 @@ jiff = { version = "1.0", default-features = false, features = ["std"] }
 thiserror = "2.0"
 http = "1.0"
 itertools = "0.16"
-log = "0.4"
 oauth2 = "6.0.0-alpha.1"
 rand = "0.10.4"
 hmac = { version = "0.13.0", features = ["zeroize"] }
@@ -53,6 +52,7 @@ zeroize = { version = "1.8", features = ["serde"] }
 [dev-dependencies]
 color-backtrace = { version = "0.5" }
 env_logger = "0.9"
+log = "0.4"
 pretty_assertions = "1.0"
 oauth2-reqwest = { version = "0.2.0-alpha.1", features = ["blocking"] }
 reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
