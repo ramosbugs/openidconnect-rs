@@ -304,7 +304,9 @@ where
     /// Initializes user info claims from the provided raw JSON response.
     ///
     /// If an `expected_subject` is provided, this function verifies that the user info claims
-    /// contain the expected subject and returns an error otherwise.
+    /// contain the expected subject and returns an error otherwise. Only use `None` if no ID token
+    /// is available. Otherwise, the subject must be verified to match the ID token, as required by
+    /// [Section 5.3.2](https://openid.net/specs/openid-connect-core-1_0.html#UserInfoResponse).
     pub fn from_json<RE>(
         user_info_json: &[u8],
         expected_subject: Option<&SubjectIdentifier>,

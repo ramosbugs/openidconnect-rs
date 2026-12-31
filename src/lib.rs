@@ -289,8 +289,14 @@
 //! // The user_info request uses the AccessToken returned in the token response. To parse custom
 //! // claims, use UserInfoClaims directly (with the desired type parameters) rather than using the
 //! // CoreUserInfoClaims type alias.
+//! //
+//! // Passing the subject from the ID token verifies that the user info is for the same user, which
+//! // is required by the OpenID Connect spec.
 //! let userinfo: CoreUserInfoClaims = client
-//!     .user_info(token_response.access_token().to_owned(), None)?
+//!     .user_info(
+//!         token_response.access_token().to_owned(),
+//!         Some(claims.subject().to_owned()),
+//!     )?
 //!     .request(&http_client)
 //!     .map_err(|err| anyhow!("Failed requesting user info: {}", err))?;
 //!

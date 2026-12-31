@@ -212,7 +212,11 @@ fn main() {
     println!("GitLab returned ID token: {:?}\n", id_token_claims);
 
     let userinfo_claims: UserInfoClaims<GitLabClaims, CoreGenderClaim> = client
-        .user_info(token_response.access_token().to_owned(), None)
+        .user_info(
+            token_response.access_token().to_owned(),
+            // Verify that the user info is for the same user as the ID token.
+            Some(id_token_claims.subject().to_owned()),
+        )
         .unwrap_or_else(|err| {
             handle_error(&err, "No user info endpoint");
             unreachable!();

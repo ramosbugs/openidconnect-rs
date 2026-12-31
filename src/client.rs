@@ -1353,12 +1353,20 @@ where
     /// Requires [`set_user_info_url()`](Self::set_user_info_url) to have been previously
     /// called to set the user info endpoint.
     ///
-    /// To help protect against token substitution attacks, this function optionally allows clients
-    /// to provide the subject identifier whose user info they expect to receive. If provided and
-    /// the subject returned by the OpenID Connect Provider does not match, the
-    /// [`UserInfoRequest::request`] or [`UserInfoRequest::request_async`] functions will return
-    /// [`UserInfoError::ClaimsVerification`](crate::UserInfoError::ClaimsVerification). If set to
-    /// `None`, any subject is accepted.
+    /// To protect against [token substitution attacks](
+    /// https://openid.net/specs/openid-connect-core-1_0.html#TokenSubstitution), clients should set
+    /// `expected_subject` to the subject identifier from the verified ID token (see
+    /// [`IdTokenClaims::subject`](crate::IdTokenClaims::subject)). If the subject returned by the
+    /// OpenID Connect Provider does not match, the [`UserInfoRequest::request`] or
+    /// [`UserInfoRequest::request_async`] functions will return
+    /// [`UserInfoError::ClaimsVerification`](crate::UserInfoError::ClaimsVerification).
+    ///
+    /// If `expected_subject` is `None`, any subject is accepted. Only use `None` if no ID token is
+    /// available (e.g., if the access token was obtained using an OAuth 2.0 flow that does not
+    /// return one). Otherwise, [Section 5.3.2](
+    /// https://openid.net/specs/openid-connect-core-1_0.html#UserInfoResponse) states that *"The
+    /// `sub` Claim in the UserInfo Response MUST be verified to exactly match the `sub` Claim in
+    /// the ID Token; if they do not match, the UserInfo Response values MUST NOT be used."*
     pub fn user_info(
         &self,
         access_token: AccessToken,
@@ -1441,12 +1449,20 @@ where
     /// Requires [`from_provider_metadata()`](Self::from_provider_metadata) to have been previously
     /// called to construct the client.
     ///
-    /// To help protect against token substitution attacks, this function optionally allows clients
-    /// to provide the subject identifier whose user info they expect to receive. If provided and
-    /// the subject returned by the OpenID Connect Provider does not match, the
-    /// [`UserInfoRequest::request`] or [`UserInfoRequest::request_async`] functions will return
-    /// [`UserInfoError::ClaimsVerification`](crate::UserInfoError::ClaimsVerification). If set to
-    /// `None`, any subject is accepted.
+    /// To protect against [token substitution attacks](
+    /// https://openid.net/specs/openid-connect-core-1_0.html#TokenSubstitution), clients should set
+    /// `expected_subject` to the subject identifier from the verified ID token (see
+    /// [`IdTokenClaims::subject`](crate::IdTokenClaims::subject)). If the subject returned by the
+    /// OpenID Connect Provider does not match, the [`UserInfoRequest::request`] or
+    /// [`UserInfoRequest::request_async`] functions will return
+    /// [`UserInfoError::ClaimsVerification`](crate::UserInfoError::ClaimsVerification).
+    ///
+    /// If `expected_subject` is `None`, any subject is accepted. Only use `None` if no ID token is
+    /// available (e.g., if the access token was obtained using an OAuth 2.0 flow that does not
+    /// return one). Otherwise, [Section 5.3.2](
+    /// https://openid.net/specs/openid-connect-core-1_0.html#UserInfoResponse) states that *"The
+    /// `sub` Claim in the UserInfo Response MUST be verified to exactly match the `sub` Claim in
+    /// the ID Token; if they do not match, the UserInfo Response values MUST NOT be used."*
     pub fn user_info(
         &self,
         access_token: AccessToken,

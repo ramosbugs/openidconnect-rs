@@ -925,6 +925,11 @@ where
     K: JsonWebKey,
 {
     /// Instantiates a user info verifier.
+    ///
+    /// If an `expected_subject` is provided, verification fails if the user info claims contain a
+    /// different subject. Only use `None` if no ID token is available. Otherwise, the subject must
+    /// be verified to match the ID token, as required by
+    /// [Section 5.3.2](https://openid.net/specs/openid-connect-core-1_0.html#UserInfoResponse).
     pub fn new(
         client_id: ClientId,
         issuer: IssuerUrl,
