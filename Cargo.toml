@@ -47,6 +47,8 @@ serde_with = "3"
 serde-value = "0.7"
 url = { version = "2.4", features = ["serde"] }
 ed25519-dalek = { version = "3", features = ["pem", "zeroize"] }
+ml-dsa = { version = "0.1", default-features = false, features = ["alloc", "rand_core", "zeroize"] }
+shake = "0.1"
 zeroize = { version = "1.8", features = ["serde"] }
 
 [dev-dependencies]
