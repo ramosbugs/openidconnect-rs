@@ -1,6 +1,15 @@
-use crate::{IssuerUrl, LoginHint, LogoutHint, Nonce, RegistrationAccessToken};
+use crate::core::CoreJsonWebKeySet;
+use crate::http_utils::{MIME_TYPE_JSON, MIME_TYPE_JWKS};
+use crate::{
+    DiscoveryError, HttpRequest, HttpResponse, IssuerUrl, JsonWebKeySetUrl, LoginHint, LogoutHint,
+    Nonce, RegistrationAccessToken,
+};
 
+use http::header::{ACCEPT, CONTENT_TYPE};
+use http::StatusCode;
 use zeroize::ZeroizeOnDrop;
+
+use std::convert::Infallible;
 
 #[test]
 fn test_issuer_url_append() {
@@ -109,4 +118,47 @@ fn test_nonce_new_random_len() {
     assert_eq!(Nonce::new_random_len(0).secret(), "");
     assert_eq!(Nonce::new_random_len(48).secret().len(), 64);
     assert_ne!(Nonce::new_random().secret(), Nonce::new_random().secret());
+}
+
+// Some servers (e.g., Kubernetes) offer only one of these media types and reject requests that
+// don't accept it.
+#[test]
+fn test_jwks_fetch_content_negotiation() {
+    let url = JsonWebKeySetUrl::new("https://example.com/jwks".to_string()).unwrap();
+
+    let fetch = |offered_type: &'static str| {
+        let http_client = |request: HttpRequest| -> Result<HttpResponse, Infallible> {
+            let is_acceptable = request.headers()[ACCEPT]
+                .to_str()
+                .unwrap()
+                .split(',')
+                .any(|accepted_type| accepted_type.trim() == offered_type);
+            let status = if is_acceptable {
+                StatusCode::OK
+            } else {
+                StatusCode::NOT_ACCEPTABLE
+            };
+            Ok(http::Response::builder()
+                .status(status)
+                .header(CONTENT_TYPE, offered_type)
+                .body(br#"{"keys":[]}"#.to_vec())
+                .unwrap())
+        };
+
+        CoreJsonWebKeySet::fetch(&url, &http_client)
+    };
+
+    for offered_type in [MIME_TYPE_JSON, MIME_TYPE_JWKS] {
+        let jwks = fetch(offered_type)
+            .unwrap_or_else(|err| panic!("failed to fetch {offered_type}: {err}"));
+        assert!(jwks.keys().is_empty());
+    }
+
+    // Control: make sure the mock server rejects requests that don't accept the type it offers.
+    match fetch("text/html") {
+        Err(DiscoveryError::Response(status, _, _)) => {
+            assert_eq!(status, StatusCode::NOT_ACCEPTABLE)
+        }
+        other => panic!("unexpected result: {other:?}"),
+    }
 }

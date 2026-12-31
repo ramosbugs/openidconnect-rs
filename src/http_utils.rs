@@ -5,6 +5,11 @@ use zeroize::Zeroizing;
 
 pub const MIME_TYPE_JSON: &str = "application/json";
 pub const MIME_TYPE_JWKS: &str = "application/jwk-set+json";
+// `Accept` header value for JWK Set requests. No spec mandates a response type, so servers may
+// offer only plain JSON or only the media type registered by Section 8.5.1 of RFC 7517. The order
+// has no formal meaning, but plain JSON comes first for compatibility with servers that prefer (or
+// only parse) the first entry.
+pub const ACCEPT_JWKS: &str = "application/json, application/jwk-set+json";
 pub const MIME_TYPE_JWT: &str = "application/jwt";
 
 pub const BEARER: &str = "Bearer";
