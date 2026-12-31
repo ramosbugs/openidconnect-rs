@@ -172,6 +172,14 @@ where
     /// Connect Provider.
     ///
     /// If more time has elapsed, the provider forces the user to re-authenticate.
+    ///
+    /// Clients that call this method should also verify the `auth_time` claim of the resulting ID
+    /// token by calling
+    /// [`IdTokenVerifier::set_auth_time_verifier_fn`](
+    /// crate::IdTokenVerifier::set_auth_time_verifier_fn) and enforcing a policy
+    /// appropriate for the use case. This crate does **not** otherwise verify `auth_time`
+    /// automatically. See the [`IdTokenVerifier::set_auth_time_verifier_fn`](
+    /// crate::IdTokenVerifier::set_auth_time_verifier_fn) documentation for further discussion.
     pub fn set_max_age(mut self, max_age: Duration) -> Self {
         self.max_age = Some(max_age);
         self

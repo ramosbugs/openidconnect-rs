@@ -16,6 +16,7 @@
 //! ...and follow the instructions.
 //!
 
+use jiff::Timestamp;
 use oauth2_reqwest::ReqwestBlockingClient;
 use openidconnect::core::{
     CoreClient, CoreGenderClaim, CoreIdTokenClaims, CoreIdTokenVerifier, CoreProviderMetadata,
@@ -33,6 +34,12 @@ use std::env;
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
 use std::process::exit;
+use std::time::Duration;
+
+// Require the user to have authenticated with GitLab within the hour before our request.
+const MAX_AGE: Duration = Duration::from_secs(60 * 60);
+// Tolerate differences between GitLab's clock and ours.
+const CLOCK_SKEW: Duration = Duration::from_secs(60);
 
 #[derive(Debug, Deserialize, Serialize)]
 struct GitLabClaims {
@@ -100,6 +107,9 @@ fn main() {
         }),
     );
 
+    // Real applications should save this along with the nonce (e.g., in the user's session).
+    let request_time = Timestamp::now();
+
     // Generate the authorization URL to which we'll redirect the user.
     let (authorize_url, csrf_state, nonce) = client
         .authorize_url(
@@ -110,6 +120,8 @@ fn main() {
         // This example is requesting access to the the user's profile including email.
         .add_scope(Scope::new("email".to_string()))
         .add_scope(Scope::new("profile".to_string()))
+        // Ask GitLab to re-authenticate the user if too much time has elapsed.
+        .set_max_age(MAX_AGE)
         .url();
 
     println!("Open this URL in your browser:\n{authorize_url}\n");
@@ -178,7 +190,16 @@ fn main() {
     );
     println!("GitLab returned scopes: {:?}", token_response.scopes());
 
-    let id_token_verifier: CoreIdTokenVerifier = client.id_token_verifier();
+    let id_token_verifier: CoreIdTokenVerifier = client
+        .id_token_verifier()
+        // Since we requested a maximum age above, verify when the user last authenticated.
+        .set_auth_time_verifier_fn(move |auth_time| match auth_time {
+            None => Err("Missing auth_time claim".to_string()),
+            Some(auth_time) if auth_time < request_time - MAX_AGE - CLOCK_SKEW => {
+                Err(format!("User last authenticated at {auth_time}"))
+            }
+            Some(_) => Ok(()),
+        });
     let id_token_claims: &CoreIdTokenClaims = token_response
         .extra_fields()
         .id_token()

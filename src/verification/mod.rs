@@ -638,7 +638,51 @@ where
     /// Specifies a function for verifying the `auth_time` claim.
     ///
     /// The function should return `Ok(())` if the claim is valid, or a string describing the error
-    /// otherwise.
+    /// otherwise. It receives `None` if the ID token does not include an `auth_time` claim.
+    ///
+    /// By default, the `auth_time` claim is **not** verified, even if the client called
+    /// [`AuthorizationRequest::set_max_age`](crate::AuthorizationRequest::set_max_age).
+    /// [Section 3.1.3.7](https://openid.net/specs/openid-connect-core-1_0.html#IDTokenValidation)
+    /// states that *"If the `auth_time` Claim was requested, either through a specific request for
+    /// this Claim or by using the `max_age` parameter, the Client SHOULD check the `auth_time`
+    /// Claim value and request re-authentication if it determines too much time has elapsed since
+    /// the last End-User authentication."*
+    ///
+    /// # Verifying `max_age`
+    ///
+    /// The OpenID Connect Provider evaluates `max_age` when it receives the authorization request.
+    /// An unknown amount of time then passes before the client verifies the ID token (e.g., while
+    /// the user reviews a consent screen). Comparing `auth_time` to the current time may therefore
+    /// reject a valid ID token, especially if `max_age` is short or zero.
+    ///
+    /// To avoid this, clients can save the time of the authorization request (e.g., alongside the
+    /// nonce) and compare `auth_time` to that time instead, with a tolerance for clock skew between
+    /// the client and the provider:
+    ///
+    /// ```rust
+    /// use jiff::Timestamp;
+    /// use openidconnect::core::CoreIdTokenVerifier;
+    /// use std::time::Duration;
+    ///
+    /// const MAX_AGE: Duration = Duration::from_secs(300);
+    /// const CLOCK_SKEW: Duration = Duration::from_secs(30);
+    ///
+    /// fn verify_max_age(
+    ///     verifier: CoreIdTokenVerifier<'_>,
+    ///     request_time: Timestamp,
+    /// ) -> CoreIdTokenVerifier<'_> {
+    ///     verifier.set_auth_time_verifier_fn(move |auth_time| match auth_time {
+    ///         None => Err("missing auth_time claim".to_string()),
+    ///         Some(auth_time) if auth_time < request_time - MAX_AGE - CLOCK_SKEW => {
+    ///             Err(format!("user last authenticated at {auth_time}"))
+    ///         }
+    ///         Some(_) => Ok(()),
+    ///     })
+    /// }
+    /// ```
+    ///
+    /// Clients that instead need the user to have authenticated recently as of the current time
+    /// (e.g., before a sensitive operation) should compare `auth_time` to the current time.
     pub fn set_auth_time_verifier_fn<T>(mut self, auth_time_verifier_fn: T) -> Self
     where
         T: Fn(Option<Timestamp>) -> Result<(), String> + 'a + Send + Sync,
